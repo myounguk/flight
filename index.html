@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#04101c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Flight">
+<meta name="description" content="비행기 모드에서도 GPS로 속도·고도·방위각·남은 거리·ETA를 보여주는 오프라인 비행 트래커">
+<title>Flight Tracker — 오프라인 비행 트래커</title>
+<link rel="manifest" href="./manifest.json">
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="./apple-touch-icon.png">
+<style>
+  :root {
+    --bg: #04101c;
+    --bg-2: #071a2c;
+    --land: #1b3449;
+    --land-stroke: #315a78;
+    --accent: #3ea6ff;
+    --accent-2: #7cc4ff;
+    --text: #eef5fc;
+    --muted: #8da6bc;
+    --glass: rgba(9, 22, 36, .74);
+    --glass-border: rgba(160, 205, 245, .16);
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", Roboto, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    overflow: hidden; background: var(--bg); color: var(--text);
+    font-family: var(--font);
+    -webkit-font-smoothing: antialiased;
+    overscroll-behavior: none;
+    user-select: none; -webkit-user-select: none;
+  }
+  #map { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  .vignette { position: fixed; inset: 0; pointer-events: none;
+    background: radial-gradient(120% 85% at 50% 42%, rgba(4,16,28,0) 55%, rgba(2,8,15,.55) 100%); }
+
+  /* ---------- Top bar ---------- */
+  .topbar { position: fixed; top: 0; left: 0; right: 0; z-index: 20;
+    padding: calc(env(safe-area-inset-top, 0px) + 14px) 16px 0;
+    display: flex; align-items: center; justify-content: space-between; pointer-events: none; }
+  .topbar > * { pointer-events: auto; }
+  .brand { display: flex; align-items: center; gap: 7px; font-size: 11px; font-weight: 700;
+    letter-spacing: .16em; color: #9dc4e4; padding: 7px 11px; border-radius: 999px;
+    background: var(--glass); border: 1px solid var(--glass-border);
+    -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
+  .brand i { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 8px var(--accent); display: inline-block; }
+  .top-actions { display: flex; align-items: center; gap: 8px; }
+  .badge { font-size: 10.5px; font-weight: 700; letter-spacing: .08em; padding: 6px 10px; border-radius: 999px;
+    border: 1px solid var(--glass-border); color: var(--muted); background: var(--glass);
+    -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); white-space: nowrap; }
+  .badge.live { color: #7ff0b2; border-color: rgba(127,240,178,.35); }
+  .badge.live i { background: #4be08f; box-shadow: 0 0 8px #4be08f; }
+  .badge.sim { color: #8cc8ff; border-color: rgba(124,196,255,.4); }
+  .badge.wait { color: #f0c97f; border-color: rgba(240,201,127,.35); }
+  .badge i { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--muted); margin-right: 5px; vertical-align: 1px; }
+  .badge.sim i { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+
+  /* ---------- Flight Info card ---------- */
+  .card-wrap { position: fixed; z-index: 15; left: 14px; right: 14px;
+    top: calc(env(safe-area-inset-top, 0px) + 60px); display: flex; justify-content: center; pointer-events: none; }
+  .card { pointer-events: auto; width: 100%; max-width: 430px; border-radius: 24px; padding: 16px 18px 15px;
+    background: linear-gradient(180deg, rgba(10,26,42,.80), rgba(6,18,30,.72));
+    border: 1px solid rgba(170, 210, 245, .16);
+    -webkit-backdrop-filter: blur(22px) saturate(140%); backdrop-filter: blur(22px) saturate(140%);
+    box-shadow: 0 18px 50px rgba(0,0,0,.42), inset 0 1px 0 rgba(255,255,255,.06);
+    transition: background .35s, border-color .35s; }
+  .card-head { display: flex; align-items: center; justify-content: space-between; }
+  .card-title { font-size: 17px; font-weight: 600; letter-spacing: -.01em; }
+  .card-meta { font-size: 12px; color: var(--muted); font-weight: 500; letter-spacing: .02em; text-align: right;
+    max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .flight-line { display: flex; align-items: baseline; gap: 10px; margin-top: 10px; }
+  .flight-no { font-size: 26px; font-weight: 800; letter-spacing: .01em; line-height: 1.1; }
+  .route-code { font-size: 15px; font-weight: 700; letter-spacing: .08em; color: var(--accent-2); }
+  .route-code span { color: var(--muted); margin: 0 3px; font-weight: 500; }
+  .stats-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+  .stats-3 { display: grid; grid-template-columns: 1.08fr 1.18fr .86fr; gap: 8px; margin-top: 10px; }
+  .stat { min-width: 0; }
+  .stat-label { font-size: 10.5px; font-weight: 600; letter-spacing: .13em; color: var(--muted); text-transform: uppercase; white-space: nowrap; }
+  .stat-value { font-size: 19px; font-weight: 700; letter-spacing: -.01em; font-variant-numeric: tabular-nums; line-height: 1.25; white-space: nowrap; }
+  .stats-2 .stat-value { font-size: 21px; }
+  .stats-3 .stat-value { font-size: 27px; font-weight: 700; margin-bottom: 1px; }
+  .stat-sub { font-size: 10px; color: var(--muted); font-weight: 500; margin-left: 2px; letter-spacing: 0; }
+  .progress-row { display: flex; align-items: center; gap: 9px; margin-top: 12px; }
+  .bar { flex: 1; height: 4px; border-radius: 99px; background: rgba(150,190,225,.16); overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0%; border-radius: 99px; background: linear-gradient(90deg, #2b7fd4, #6cc0ff); box-shadow: 0 0 10px rgba(62,166,255,.7); transition: width .4s; }
+  .pct { font-size: 11.5px; font-weight: 700; color: var(--accent-2); font-variant-numeric: tabular-nums; min-width: 34px; text-align: right; }
+  .card-tip { margin-top: 9px; font-size: 11px; color: var(--muted); display: none; }
+  .card-tip.show { display: block; }
+
+  /* ---------- Controls ---------- */
+  .controls { position: fixed; z-index: 20; left: 12px; right: 12px;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 14px); display: flex; gap: 8px; align-items: stretch; justify-content: center; }
+  .btn { appearance: none; border: 1px solid var(--glass-border); border-radius: 16px; height: 48px; padding: 0 14px;
+    background: var(--glass); color: var(--text); font-family: var(--font); font-size: 13px; font-weight: 600;
+    -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap;
+    box-shadow: 0 8px 24px rgba(0,0,0,.32); cursor: pointer;
+    transition: transform .12s, background .2s, border-color .2s; }
+  .btn:active { transform: scale(.96); }
+  .btn.icon { width: 48px; padding: 0; font-size: 18px; }
+  .btn.grow { flex: 1 1 auto; }
+  .btn.capture { background: linear-gradient(180deg, #2e8fe6, #1c6fc4); border-color: rgba(150,210,255,.45); color: #fff; }
+  .btn.sim-on { background: rgba(46,143,230,.28); border-color: rgba(110,190,255,.6); color: #cde8ff; }
+  .switch { width: 30px; height: 18px; border-radius: 99px; background: rgba(150,190,225,.25); position: relative; flex: none; transition: background .2s; }
+  .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #dfe9f3; transition: transform .2s; }
+  .btn.sim-on .switch { background: var(--accent); }
+  .btn.sim-on .switch::after { transform: translateX(12px); background: #fff; }
+  .btn.follow-on { border-color: rgba(110,190,255,.65); color: #cde8ff; background: rgba(46,143,230,.25); }
+  .hint { position: fixed; z-index: 18; left: 50%; transform: translateX(-50%);
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 74px); max-width: calc(100% - 40px);
+    font-size: 11.5px; font-weight: 500; color: #b9d3e8; background: rgba(7,20,33,.78); border: 1px solid var(--glass-border);
+    padding: 7px 13px; border-radius: 999px; text-align: center; opacity: 0; transition: opacity .3s; pointer-events: none;
+    -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hint.show { opacity: 1; }
+
+  /* ---------- Sheets ---------- */
+  .backdrop { position: fixed; inset: 0; z-index: 40; background: rgba(1,6,12,.62); opacity: 0; pointer-events: none; transition: opacity .25s; }
+  .backdrop.show { opacity: 1; pointer-events: auto; }
+  .sheet { position: fixed; z-index: 41; left: 0; right: 0; bottom: 0; margin: 0 auto; max-width: 480px;
+    background: #0b1b2c; border: 1px solid rgba(160,205,245,.16); border-bottom: none; border-radius: 26px 26px 0 0;
+    padding: 10px 18px calc(env(safe-area-inset-bottom, 0px) + 18px);
+    transform: translateY(105%); transition: transform .3s cubic-bezier(.2,.8,.25,1);
+    box-shadow: 0 -20px 60px rgba(0,0,0,.5); max-height: 88vh; overflow-y: auto; }
+  .sheet.show { transform: translateY(0); }
+  .sheet-handle { width: 40px; height: 4px; border-radius: 99px; background: rgba(160,200,235,.28); margin: 0 auto 12px; }
+  .sheet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+  .sheet-title { font-size: 18px; font-weight: 700; }
+  .x-btn { appearance: none; background: rgba(150,190,225,.12); border: none; color: var(--muted); width: 32px; height: 32px; border-radius: 50%; font-size: 16px; cursor: pointer; }
+  .field { margin-bottom: 14px; }
+  .field-label { font-size: 11.5px; font-weight: 600; letter-spacing: .06em; color: var(--muted); margin-bottom: 6px; }
+  .input { width: 100%; height: 48px; border-radius: 14px; border: 1px solid rgba(160,205,245,.18); background: rgba(6,18,30,.8);
+    color: var(--text); font-family: var(--font); font-size: 16px; font-weight: 600; padding: 0 14px; outline: none; }
+  .input:focus { border-color: rgba(110,190,255,.65); }
+  .input::placeholder { color: #5c7890; font-weight: 500; }
+  .route-pick { display: grid; grid-template-columns: 1fr 44px 1fr; gap: 8px; align-items: center; }
+  .ap-btn { appearance: none; width: 100%; min-height: 68px; border-radius: 16px; border: 1px solid rgba(160,205,245,.18);
+    background: rgba(6,18,30,.8); color: var(--text); font-family: var(--font); text-align: left; padding: 10px 12px; cursor: pointer; }
+  .ap-btn:active { background: rgba(20,44,68,.9); }
+  .ap-btn .ap-iata { font-size: 22px; font-weight: 800; letter-spacing: .04em; line-height: 1.15; }
+  .ap-btn .ap-name { font-size: 11.5px; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .swap-btn { appearance: none; width: 44px; height: 44px; border-radius: 50%; border: 1px solid rgba(160,205,245,.2);
+    background: rgba(46,143,230,.2); color: var(--accent-2); font-size: 18px; cursor: pointer; }
+  .quick-row { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  .chip { appearance: none; border: 1px solid rgba(160,205,245,.2); background: rgba(46,143,230,.14); color: #b9dcff;
+    font-family: var(--font); font-size: 12.5px; font-weight: 600; padding: 8px 12px; border-radius: 999px; cursor: pointer; }
+  .chip:active { background: rgba(46,143,230,.3); }
+  .save-btn { appearance: none; width: 100%; height: 52px; border-radius: 16px; border: none; cursor: pointer;
+    background: linear-gradient(180deg, #2e8fe6, #1c6fc4); color: #fff; font-family: var(--font); font-size: 16px; font-weight: 700; margin-top: 4px; }
+  .sheet-note { font-size: 11px; color: var(--muted); text-align: center; margin-top: 10px; line-height: 1.5; }
+
+  /* Airport picker */
+  .picker { position: fixed; z-index: 45; inset: 0; background: #081726; display: flex; flex-direction: column;
+    transform: translateY(100%); transition: transform .28s cubic-bezier(.2,.8,.25,1); }
+  .picker.show { transform: translateY(0); }
+  .picker-head { padding: calc(env(safe-area-inset-top, 0px) + 14px) 16px 10px; display: flex; align-items: center; gap: 10px; }
+  .picker-title { font-size: 17px; font-weight: 700; flex: 1; }
+  .picker-search { padding: 0 16px 10px; }
+  .picker-search input { width: 100%; height: 44px; border-radius: 13px; border: 1px solid rgba(160,205,245,.18); background: rgba(6,18,30,.9);
+    color: var(--text); font-family: var(--font); font-size: 15px; padding: 0 14px; outline: none; }
+  .picker-list { flex: 1; overflow-y: auto; padding: 0 12px calc(env(safe-area-inset-bottom, 0px) + 20px); -webkit-overflow-scrolling: touch; }
+  .picker-group { font-size: 11px; font-weight: 700; letter-spacing: .1em; color: var(--muted); padding: 12px 6px 6px; }
+  .ap-row { display: flex; align-items: center; gap: 12px; width: 100%; border: none; background: transparent; color: var(--text);
+    font-family: var(--font); text-align: left; padding: 11px 8px; border-radius: 13px; cursor: pointer; }
+  .ap-row:active, .ap-row.sel { background: rgba(46,143,230,.16); }
+  .ap-row .code { width: 52px; font-size: 17px; font-weight: 800; letter-spacing: .04em; color: var(--accent-2); flex: none; }
+  .ap-row .nm { flex: 1; min-width: 0; }
+  .ap-row .nm b { display: block; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ap-row .nm small { display: block; font-size: 11.5px; color: var(--muted); margin-top: 1px; }
+  .ap-row .chk { color: var(--accent); font-size: 15px; width: 18px; text-align: right; }
+
+  /* ---------- Capture mode ---------- */
+  body.capture .topbar,
+  body.capture .controls,
+  body.capture .hint,
+  body.capture .vignette { display: none !important; }
+  body.capture .card-wrap { top: calc(env(safe-area-inset-top, 0px) + 64px); left: 16px; right: 16px; }
+  body.capture .card { background: linear-gradient(180deg, rgba(10,26,42,.72), rgba(5,16,28,.60));
+    border-color: rgba(170,210,245,.14); box-shadow: 0 20px 60px rgba(0,0,0,.35); padding: 18px 20px 17px; }
+  body.capture .card-meta { opacity: .55; }
+
+  @media (min-width: 520px) {
+    .card-wrap { top: calc(env(safe-area-inset-top, 0px) + 66px); }
+    .controls { left: 50%; right: auto; transform: translateX(-50%); width: 480px; }
+    .hint { bottom: calc(env(safe-area-inset-bottom, 0px) + 76px); }
+  }
+</style>
+</head>
+<body>
+<canvas id="map" aria-label="비행 지도"></canvas>
+<div class="vignette"></div>
+
+<header class="topbar">
+  <div class="brand"><i></i>FLIGHT TRACKER</div>
+  <div class="top-actions">
+    <div id="modeBadge" class="badge wait"><i></i><span id="modeText">GPS 대기</span></div>
+  </div>
+</header>
+
+<div class="card-wrap">
+  <section class="card" id="card">
+    <div class="card-head">
+      <span class="card-title">Flight Info</span>
+      <span class="card-meta" id="cardMeta"></span>
+    </div>
+    <div class="flight-line">
+      <span class="flight-no" id="flightNo">7C106</span>
+      <span class="route-code" id="routeCode">CJU<span>→</span>GMP</span>
+    </div>
+    <div class="stats-2">
+      <div class="stat"><div class="stat-label">Remaining</div><div class="stat-value" id="valRemain">----</div></div>
+      <div class="stat"><div class="stat-label">ETA</div><div class="stat-value" id="valEta">----</div></div>
+    </div>
+    <div class="stats-3">
+      <div class="stat"><div class="stat-value" id="valSpeed">---</div><div class="stat-label">KPH</div></div>
+      <div class="stat"><div class="stat-value" id="valAlt">----</div><div class="stat-label">FEET<span class="stat-sub" id="valAltM"></span></div></div>
+      <div class="stat"><div class="stat-value" id="valHdg">---°</div><div class="stat-label" id="hdgLabel">Track</div></div>
+    </div>
+    <div class="progress-row">
+      <div class="bar"><i id="progBar"></i></div>
+      <span class="pct" id="valPct">0%</span>
+    </div>
+    <div class="card-tip" id="cardTip"></div>
+  </section>
+</div>
+
+<div class="hint" id="hint"></div>
+
+<nav class="controls" id="controls">
+  <button class="btn grow" id="btnSim" type="button" aria-pressed="false">
+    <span class="switch"></span><span>✈️ 비행 미리보기</span>
+  </button>
+  <button class="btn capture" id="btnCapture" type="button">📸 캡처 모드</button>
+  <button class="btn icon" id="btnFollow" type="button" aria-label="현재 위치로 따라가기" title="따라가기">◎</button>
+  <button class="btn icon" id="btnSettings" type="button" aria-label="항공편 설정" title="항공편 설정">⚙</button>
+</nav>
+
+<div class="backdrop" id="backdrop"></div>
+
+<section class="sheet" id="sheet" aria-label="항공편 설정">
+  <div class="sheet-handle"></div>
+  <div class="sheet-head">
+    <span class="sheet-title">항공편 설정</span>
+    <button class="x-btn" id="sheetClose" type="button" aria-label="닫기">✕</button>
+  </div>
+  <div class="field">
+    <div class="field-label">항공편명</div>
+    <input class="input" id="inFlight" type="text" placeholder="예: 7C106" maxlength="8" autocapitalize="characters" autocomplete="off" spellcheck="false">
+  </div>
+  <div class="field">
+    <div class="field-label">노선</div>
+    <div class="route-pick">
+      <button class="ap-btn" id="pickFrom" type="button"><div class="ap-iata" id="fromIata">CJU</div><div class="ap-name" id="fromName">제주국제공항</div></button>
+      <button class="swap-btn" id="btnSwap" type="button" aria-label="출발·도착 바꾸기">⇄</button>
+      <button class="ap-btn" id="pickTo" type="button"><div class="ap-iata" id="toIata">GMP</div><div class="ap-name" id="toName">김포국제공항</div></button>
+    </div>
+    <div class="quick-row">
+      <button class="chip" id="btnQuick" type="button">CJU ⇄ GMP 자주 쓰는 노선</button>
+    </div>
+  </div>
+  <div class="field">
+    <div class="field-label">날짜 / 메모 (선택)</div>
+    <input class="input" id="inMemo" type="text" placeholder="예: 2026.12.22" maxlength="40" autocomplete="off">
+  </div>
+  <button class="save-btn" id="btnSave" type="button">저장</button>
+  <div class="sheet-note">입력한 항공편은 이 기기에 저장되어 비행기 모드에서도 유지됩니다.</div>
+</section>
+
+<section class="picker" id="picker" aria-label="공항 선택">
+  <div class="picker-head">
+    <button class="x-btn" id="pickerClose" type="button" aria-label="닫기">✕</button>
+    <span class="picker-title" id="pickerTitle">출발 공항</span>
+  </div>
+  <div class="picker-search"><input id="pickerSearch" type="search" placeholder="공항명 · 도시 · 코드 검색 (예: 제주, CJU, 도쿄)" autocomplete="off"></div>
+  <div class="picker-list" id="pickerList"></div>
+</section>
+
+<script src="./mapdata.js"></script>
+<script src="./app.js"></script>
+</body>
+</html>

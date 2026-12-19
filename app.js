@@ -1,0 +1,850 @@
+/* Flight Tracker — 오프라인 비행 트래커 (단일 파일, 외부 의존 없음) */
+(function () {
+  'use strict';
+
+  /* ------------------------------------------------------------------ *
+   *  데이터: 공항 · 도시 · 내장 지도
+   * ------------------------------------------------------------------ */
+  var AIRPORTS = [
+    // 국내 주요 공항
+    { iata: 'GMP', name: '김포국제공항', city: '서울', lat: 37.5583, lon: 126.7906, grp: 'dom' },
+    { iata: 'ICN', name: '인천국제공항', city: '인천', lat: 37.4602, lon: 126.4407, grp: 'dom' },
+    { iata: 'CJU', name: '제주국제공항', city: '제주', lat: 33.5113, lon: 126.4930, grp: 'dom' },
+    { iata: 'PUS', name: '김해국제공항', city: '부산', lat: 35.1795, lon: 128.9382, grp: 'dom' },
+    { iata: 'TAE', name: '대구국제공항', city: '대구', lat: 35.8941, lon: 128.6589, grp: 'dom' },
+    { iata: 'CJJ', name: '청주국제공항', city: '청주', lat: 36.7166, lon: 127.4991, grp: 'dom' },
+    { iata: 'KWJ', name: '광주공항', city: '광주', lat: 35.1264, lon: 126.8089, grp: 'dom' },
+    { iata: 'RSU', name: '여수공항', city: '여수', lat: 34.8423, lon: 127.6169, grp: 'dom' },
+    { iata: 'USN', name: '울산공항', city: '울산', lat: 35.5935, lon: 129.3520, grp: 'dom' },
+    { iata: 'POH', name: '포항경주공항', city: '포항', lat: 35.9879, lon: 129.4204, grp: 'dom' },
+    { iata: 'KUV', name: '군산공항', city: '군산', lat: 35.9038, lon: 126.6160, grp: 'dom' },
+    { iata: 'WJU', name: '원주공항', city: '원주', lat: 37.4381, lon: 127.9603, grp: 'dom' },
+    { iata: 'YNY', name: '양양국제공항', city: '양양', lat: 38.0611, lon: 128.6690, grp: 'dom' },
+    { iata: 'MWX', name: '무안국제공항', city: '무안', lat: 34.9914, lon: 126.3828, grp: 'dom' },
+    { iata: 'HIN', name: '사천공항', city: '진주', lat: 35.0886, lon: 128.0706, grp: 'dom' },
+    { iata: 'KAG', name: '강릉공항', city: '강릉', lat: 37.7536, lon: 128.9439, grp: 'dom' },
+    // 대표 근거리 국제공항
+    { iata: 'NRT', name: '나리타국제공항', city: '도쿄', lat: 35.7720, lon: 140.3929, grp: 'int' },
+    { iata: 'HND', name: '하네다공항', city: '도쿄', lat: 35.5494, lon: 139.7798, grp: 'int' },
+    { iata: 'KIX', name: '간사이국제공항', city: '오사카', lat: 34.4347, lon: 135.2440, grp: 'int' },
+    { iata: 'FUK', name: '후쿠오카공항', city: '후쿠오카', lat: 33.5859, lon: 130.4505, grp: 'int' },
+    { iata: 'OKA', name: '나하공항', city: '오키나와', lat: 26.1958, lon: 127.6459, grp: 'int' },
+    { iata: 'TPE', name: '타오위안국제공항', city: '타이베이', lat: 25.0777, lon: 121.2328, grp: 'int' },
+    { iata: 'PVG', name: '푸둥국제공항', city: '상하이', lat: 31.1443, lon: 121.8083, grp: 'int' },
+    { iata: 'HKG', name: '홍콩국제공항', city: '홍콩', lat: 22.3080, lon: 113.9185, grp: 'int' },
+    { iata: 'BKK', name: '수완나품국제공항', city: '방콕', lat: 13.6900, lon: 100.7501, grp: 'int' },
+    { iata: 'DAD', name: '다낭국제공항', city: '다낭', lat: 16.0439, lon: 108.1994, grp: 'int' },
+    { iata: 'CTS', name: '신치토세공항', city: '삿포로', lat: 42.7752, lon: 141.6923, grp: 'int' },
+    { iata: 'KMJ', name: '구마모토공항', city: '구마모토', lat: 32.8373, lon: 130.8551, grp: 'int' },
+    { iata: 'KHH', name: '가오슝국제공항', city: '가오슝', lat: 22.5771, lon: 120.3500, grp: 'int' },
+    { iata: 'MNL', name: '니노이아키노국제공항', city: '마닐라', lat: 14.5086, lon: 121.0198, grp: 'int' },
+    { iata: 'SGN', name: '떤선녓국제공항', city: '호찌민', lat: 10.8188, lon: 106.6519, grp: 'int' },
+    { iata: 'SIN', name: '창이국제공항', city: '싱가포르', lat: 1.3644, lon: 103.9915, grp: 'int' },
+    { iata: 'PEK', name: '베이징 서우두공항', city: '베이징', lat: 40.0799, lon: 116.6031, grp: 'int' }
+  ];
+  var AP_BY_CODE = {};
+  AIRPORTS.forEach(function (a) { AP_BY_CODE[a.iata] = a; });
+
+  // [lon, lat, 이름, 등급(1=대도시, 2=중도시, 3=소도시)]
+  var CITIES = [
+    [126.978, 37.5665, '서울', 1], [126.7052, 37.4563, '인천', 2], [127.0286, 37.2636, '수원', 3],
+    [127.73, 37.8813, '춘천', 3], [128.8761, 37.7519, '강릉', 3], [127.489, 36.6424, '청주', 2],
+    [127.3845, 36.3504, '대전', 2], [127.148, 35.8242, '전주', 3], [126.8526, 35.1595, '광주', 1],
+    [126.3922, 34.8118, '목포', 2], [127.6622, 34.7604, '여수', 3], [127.4872, 34.9506, '순천', 3],
+    [128.6014, 35.8714, '대구', 1], [129.3435, 36.019, '포항', 3], [129.3114, 35.5384, '울산', 2],
+    [129.0756, 35.1796, '부산', 1], [128.6811, 35.2281, '창원', 3], [126.5312, 33.4996, '제주', 1],
+    [126.5601, 33.2541, '서귀포', 3], [126.616, 35.9038, '군산', 3], [127.9603, 37.4381, '원주', 3],
+    [128.669, 38.0611, '양양', 3], [126.3828, 34.9914, '무안', 3],
+    [125.7625, 39.0392, '평양', 1], [127.4414, 39.1525, '원산', 3], [127.5364, 39.9183, '함흥', 3],
+    [129.7754, 41.7956, '청진', 3], [124.4052, 40.1006, '신의주', 3], [126.5546, 37.9709, '개성', 3],
+    [130.877, 37.53, '울릉도', 3],
+    [130.4017, 33.5904, '후쿠오카', 1], [130.2988, 33.2494, '사가', 3], [129.8777, 32.7503, '나가사키', 2],
+    [130.7079, 32.8031, '구마모토', 2], [130.5571, 31.5966, '가고시마', 2], [131.6126, 33.2382, '오이타', 3],
+    [131.4202, 31.9077, '미야자키', 3], [132.7657, 33.8392, '마쓰야마', 3], [132.4553, 34.3853, '히로시마', 2],
+    [133.9195, 34.6551, '오카야마', 2], [133.5311, 33.5597, '고치', 3], [134.5548, 34.0703, '도쿠시마', 3],
+    [134.2377, 35.5039, '돗토리', 3], [133.0505, 35.4723, '마쓰에', 3], [131.4714, 34.1858, '야마구치', 3],
+    [129.7155, 33.1799, '사세보', 3], [135.5023, 34.6937, '오사카', 1], [135.7681, 35.0116, '교토', 2],
+    [136.9066, 35.1815, '나고야', 1], [139.6503, 35.6762, '도쿄', 1], [139.7798, 35.5494, '하네다', 3],
+    [136.6562, 36.5613, '가나자와', 3], [139.0364, 37.9161, '니가타', 2], [140.8694, 38.2682, '센다이', 2],
+    [141.3545, 43.0618, '삿포로', 1], [140.7288, 41.7687, '하코다테', 3], [127.6809, 26.2124, '나하', 1],
+    [120.3826, 36.0671, '칭다오', 2], [121.6147, 38.914, '다롄', 2], [121.4479, 37.4638, '옌타이', 3],
+    [122.1204, 37.5128, '웨이하이', 3], [121.4737, 31.2304, '상하이', 1], [118.7969, 32.0603, '난징', 2],
+    [120.1551, 30.2741, '항저우', 2], [121.544, 29.8683, '닝보', 3], [119.2965, 26.0745, '푸저우', 2],
+    [118.0894, 24.4798, '샤먼', 2], [113.2644, 23.1291, '광저우', 1], [114.0579, 22.5431, '선전', 2],
+    [114.1694, 22.3193, '홍콩', 1], [121.5654, 25.033, '타이베이', 1], [120.3014, 22.6273, '가오슝', 2],
+    [116.4074, 39.9042, '베이징', 1], [117.3616, 39.3434, '톈진', 2], [123.4315, 41.8057, '선양', 2],
+    [125.3235, 43.8171, '창춘', 2], [126.5349, 45.8038, '하얼빈', 2], [129.5078, 42.9048, '옌지', 3],
+    [105.8542, 21.0285, '하노이', 1], [108.2022, 16.0544, '다낭', 2], [106.6297, 10.8231, '호찌민', 1],
+    [100.5018, 13.7563, '방콕', 1], [98.9853, 18.7883, '치앙마이', 2], [120.9842, 14.5995, '마닐라', 1],
+    [123.8854, 10.3157, '세부', 2], [103.8198, 1.3521, '싱가포르', 1], [101.6869, 3.139, '쿠알라룸푸르', 1],
+    [104.9282, 11.5564, '프놈펜', 2], [102.6331, 17.9757, '비엔티안', 2], [96.1951, 16.8661, '양곤', 2],
+    [131.8855, 43.1155, '블라디보스토크', 2], [142.738, 46.9591, '유즈노사할린스크', 3],
+    [141.6923, 42.7752, '신치토세', 3], [130.4505, 33.5859, '후쿠오카공항', 3]
+  ];
+
+  var LAND = window.FLIGHT_LAND || [];
+  var $ = function (id) { return document.getElementById(id); };
+
+  /* ------------------------------------------------------------------ *
+   *  투영 (Web Mercator) · 지오데식 유틸
+   * ------------------------------------------------------------------ */
+  var D2R = Math.PI / 180, R2D = 180 / Math.PI;
+  function rad(d) { return d * D2R; }
+  function mercX(lon) { return (lon + 180) / 360; }
+  function mercY(lat) { var s = Math.sin(lat * D2R); return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI); }
+  function invMercLon(x) { return x * 360 - 180; }
+  function invMercLat(y) { return R2D * (2 * Math.atan(Math.exp((0.5 - y) * 2 * Math.PI)) - Math.PI / 2); }
+
+  var EARTH_R = 6371.0088;
+  function haversineKm(a, b) {
+    var p1 = rad(a.lat), p2 = rad(b.lat), dp = p2 - p1, dl = rad(b.lon - a.lon);
+    var h = Math.sin(dp / 2) * Math.sin(dp / 2) + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) * Math.sin(dl / 2);
+    return 2 * EARTH_R * Math.asin(Math.min(1, Math.sqrt(h)));
+  }
+  function bearingDeg(a, b) {
+    var p1 = rad(a.lat), p2 = rad(b.lat), dl = rad(b.lon - a.lon);
+    var y = Math.sin(dl) * Math.cos(p2);
+    var x = Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl);
+    return (Math.atan2(y, x) * R2D + 360) % 360;
+  }
+  // 대권 항로 위의 f(0~1) 지점 (구면 선형 보간)
+  function gcInterp(a, b, f) {
+    var p1 = rad(a.lat), l1 = rad(a.lon), p2 = rad(b.lat), l2 = rad(b.lon);
+    var dp = p2 - p1, dl = l2 - l1;
+    var h = Math.sin(dp / 2) * Math.sin(dp / 2) + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) * Math.sin(dl / 2);
+    var d = 2 * Math.asin(Math.min(1, Math.sqrt(h)));
+    if (d < 1e-9) return { lat: a.lat, lon: a.lon };
+    var A = Math.sin((1 - f) * d) / Math.sin(d), B = Math.sin(f * d) / Math.sin(d);
+    var x = A * Math.cos(p1) * Math.cos(l1) + B * Math.cos(p2) * Math.cos(l2);
+    var y = A * Math.cos(p1) * Math.sin(l1) + B * Math.cos(p2) * Math.sin(l2);
+    var z = A * Math.sin(p1) + B * Math.sin(p2);
+    return { lat: R2D * Math.atan2(z, Math.sqrt(x * x + y * y)), lon: R2D * Math.atan2(y, x) };
+  }
+
+  /* ------------------------------------------------------------------ *
+   *  상태
+   * ------------------------------------------------------------------ */
+  var STORE_KEY = 'flightTracker.v1';
+  var DEFAULTS = { flight: '7C106', from: 'CJU', to: 'GMP', memo: '' };
+  function loadSettings() {
+    var s = {};
+    try { s = JSON.parse(localStorage.getItem(STORE_KEY) || '{}') || {}; } catch (e) { s = {}; }
+    var out = Object.assign({}, DEFAULTS, s);
+    if (!AP_BY_CODE[out.from]) out.from = DEFAULTS.from;
+    if (!AP_BY_CODE[out.to]) out.to = DEFAULTS.to;
+    out.flight = String(out.flight || '');
+    out.memo = String(out.memo || '');
+    return out;
+  }
+  function saveSettings() {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(settings)); } catch (e) { /* 저장소 막혀도 동작 */ }
+  }
+  var settings = loadSettings();
+
+  var view = { cx: 0, cy: 0, scale: 360 * 48 };
+  var MIN_SCALE = 360 * 4.2, MAX_SCALE = 360 * 900, FOLLOW_K = 62; // FOLLOW_K: 1도 = 62px
+  var follow = true;
+  var capture = false;
+  var sim = { on: false, t: 0.34, speedKph: 516, altFt: 6381 };
+  var gps = { status: 'idle', lat: null, lon: null, speedKph: null, altM: null, hdg: null, acc: null, ts: 0, prev: null, moved: false };
+  var route = { from: null, to: null, pts: [], totalKm: 0 };
+  var pickerFor = 'from';
+
+  /* ------------------------------------------------------------------ *
+   *  캔버스 · 지도
+   * ------------------------------------------------------------------ */
+  var canvas = $('map');
+  var ctx = canvas.getContext('2d');
+  var W = 0, H = 0, DPR = 1;
+
+  function resize() {
+    W = window.innerWidth; H = window.innerHeight;
+    DPR = Math.min(window.devicePixelRatio || 1, 3);
+    canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
+    canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+  }
+
+  // 육지 폴리곤을 월드 좌표 Path2D로 미리 만들어 둔다
+  var landPaths = [];
+  (function buildLand() {
+    for (var i = 0; i < LAND.length; i++) {
+      var poly = LAND[i]; if (!poly || poly.length < 3) continue;
+      var p = new Path2D(), minx = 2, maxx = -1, miny = 2, maxy = -1;
+      for (var j = 0; j < poly.length; j++) {
+        var x = mercX(poly[j][0]), y = mercY(poly[j][1]);
+        if (x < minx) minx = x; if (x > maxx) maxx = x; if (y < miny) miny = y; if (y > maxy) maxy = y;
+        if (j === 0) p.moveTo(x, y); else p.lineTo(x, y);
+      }
+      p.closePath();
+      landPaths.push({ path: p, minx: minx, maxx: maxx, miny: miny, maxy: maxy });
+    }
+  })();
+
+  function toScreen(lat, lon) {
+    return [
+      (mercX(lon) - view.cx) * view.scale + W / 2,
+      (mercY(lat) - view.cy) * view.scale + H / 2
+    ];
+  }
+  function worldToScreen(wx, wy) {
+    return [(wx - view.cx) * view.scale + W / 2, (wy - view.cy) * view.scale + H / 2];
+  }
+  function inView(px, py, m) { m = m || 0; return px > -m && px < W + m && py > -m && py < H + m; }
+
+  function fromAp() { return AP_BY_CODE[settings.from]; }
+  function toAp() { return AP_BY_CODE[settings.to]; }
+
+  function buildRoute() {
+    var a = fromAp(), b = toAp();
+    route.from = a; route.to = b;
+    route.totalKm = haversineKm(a, b);
+    route.pts = [];
+    var N = 96;
+    for (var i = 0; i <= N; i++) route.pts.push(gcInterp(a, b, i / N));
+  }
+
+  function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+
+  function fitRoute() {
+    var a = fromAp(), b = toAp();
+    var ax = mercX(a.lon), bx = mercX(b.lon), ay = mercY(a.lat), by = mercY(b.lat);
+    var dx = Math.max(Math.abs(bx - ax), 0.02), dy = Math.max(Math.abs(by - ay), 0.02);
+    var availW = W - 90, availH = Math.max(220, H - 400);
+    var k = Math.min(availW / (dx * 360), availH / (dy * 360));
+    k = clamp(k, MIN_SCALE / 360, 360); // 경로가 짧아도 과하게 확대하지 않음
+    view.scale = k * 360;
+    view.cx = (ax + bx) / 2;
+    view.cy = (ay + by) / 2 - (capture ? 0 : (availH > 0 ? 55 : 0)) / view.scale;
+  }
+
+  /* ---------- 렌더링 ---------- */
+  var planePathCache = null;
+  function drawPlane(size) {
+    // 100 유닛 기준 기체(위쪽이 정면)
+    var s = size / 100;
+    ctx.save();
+    ctx.scale(s, s);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.shadowColor = 'rgba(62,166,255,.9)';
+    ctx.shadowBlur = 26 / s;
+    var shapes = [
+      [[-4, -46], [4, -46], [6.5, -12], [6.5, 40], [2.2, 47], [-2.2, 47], [-6.5, 40], [-6.5, -12]],
+      [[-6, -8], [-46, 13], [-46, 20], [-6, 11]],
+      [[6, -8], [46, 13], [46, 20], [6, 11]],
+      [[-3.2, 33], [-21, 43], [-21, 46.5], [-2.8, 42]],
+      [[3.2, 33], [21, 43], [21, 46.5], [2.8, 42]]
+    ];
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 7;
+    shapes.forEach(function (sh) {
+      ctx.beginPath();
+      sh.forEach(function (p, i) { if (i === 0) ctx.moveTo(p[0], p[1]); else ctx.lineTo(p[0], p[1]); });
+      ctx.closePath(); ctx.stroke();
+    });
+    ctx.shadowBlur = 0;
+    var g = ctx.createLinearGradient(0, -46, 0, 46);
+    g.addColorStop(0, '#5fb8ff'); g.addColorStop(1, '#2a86e0');
+    ctx.fillStyle = g;
+    shapes.forEach(function (sh) {
+      ctx.beginPath();
+      sh.forEach(function (p, i) { if (i === 0) ctx.moveTo(p[0], p[1]); else ctx.lineTo(p[0], p[1]); });
+      ctx.closePath(); ctx.fill();
+    });
+    ctx.strokeStyle = 'rgba(255,255,255,.86)'; ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.moveTo(0, -40); ctx.lineTo(0, 40); ctx.stroke();
+    ctx.restore();
+  }
+
+  var stat = { k: 0, renderedAt: 0 };
+  function render(now) {
+    var k = view.scale / 360; // 1도 경도 = k px
+    var i, x, y;
+
+    // 배경 (심해)
+    var bg = ctx.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, '#071a2d'); bg.addColorStop(0.55, '#051422'); bg.addColorStop(1, '#030c16');
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+    var glow = ctx.createRadialGradient(W * 0.5, H * 0.45, 0, W * 0.5, H * 0.45, Math.max(W, H) * 0.75);
+    glow.addColorStop(0, 'rgba(36,86,128,.26)'); glow.addColorStop(1, 'rgba(10,30,50,0)');
+    ctx.fillStyle = glow; ctx.fillRect(0, 0, W, H);
+
+    // 경위선
+    var lonMin = invMercLon(view.cx - (W / 2) / view.scale), lonMax = invMercLon(view.cx + (W / 2) / view.scale);
+    var latMax = invMercLat(view.cy - (H / 2) / view.scale), latMin = invMercLat(view.cy + (H / 2) / view.scale);
+    var step = k > 220 ? 0.25 : k > 90 ? 0.5 : k > 30 ? 1 : k > 10 ? 2 : 5;
+    ctx.strokeStyle = 'rgba(120,175,220,.06)'; ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (var lo = Math.ceil(lonMin / step) * step; lo <= lonMax; lo += step) {
+      x = (mercX(lo) - view.cx) * view.scale + W / 2;
+      ctx.moveTo(x, 0); ctx.lineTo(x, H);
+    }
+    for (var la = Math.ceil(latMin / step) * step; la <= latMax; la += step) {
+      y = (mercY(la) - view.cy) * view.scale + H / 2;
+      ctx.moveTo(0, y); ctx.lineTo(W, y);
+    }
+    ctx.stroke();
+
+    // 육지 폴리곤 (월드 좌표 변환으로 그려 확대/축소를 빠르게)
+    var x0 = view.cx - (W / 2) / view.scale, x1 = view.cx + (W / 2) / view.scale;
+    var y0 = view.cy - (H / 2) / view.scale, y1 = view.cy + (H / 2) / view.scale;
+    ctx.save();
+    ctx.setTransform(DPR * view.scale, 0, 0, DPR * view.scale,
+      DPR * (W / 2 - view.cx * view.scale), DPR * (H / 2 - view.cy * view.scale));
+    ctx.fillStyle = '#1b364d';
+    for (i = 0; i < landPaths.length; i++) {
+      var L = landPaths[i];
+      if (L.maxx < x0 || L.minx > x1 || L.maxy < y0 || L.miny > y1) continue;
+      ctx.fill(L.path);
+    }
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = 'rgba(80,135,178,.72)'; ctx.lineWidth = 1.1 / view.scale;
+    for (i = 0; i < landPaths.length; i++) {
+      var L2 = landPaths[i];
+      if (L2.maxx < x0 || L2.minx > x1 || L2.maxy < y0 || L2.miny > y1) continue;
+      ctx.stroke(L2.path);
+    }
+    ctx.restore();
+
+    // 도시 라벨
+    ctx.textBaseline = 'middle';
+    for (i = 0; i < CITIES.length; i++) {
+      var c = CITIES[i], rank = c[3];
+      if (rank === 1 && k < 9) continue;
+      if (rank === 2 && k < 24) continue;
+      if (rank === 3 && k < 52) continue;
+      var p = toScreen(c[1], c[0]);
+      if (!inView(p[0], p[1], 30)) continue;
+      var isBig = rank === 1;
+      ctx.beginPath();
+      ctx.arc(p[0], p[1], isBig ? 2.1 : 1.6, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(185,212,235,.78)'; ctx.fill();
+      ctx.font = (isBig ? '600 12px ' : '500 11px ') + '-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic",sans-serif';
+      ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(4,15,27,.82)';
+      ctx.strokeText(c[2], p[0] + 6, p[1] - 0.5);
+      ctx.fillStyle = isBig ? 'rgba(205,224,242,.9)' : 'rgba(158,186,210,.8)';
+      ctx.fillText(c[2], p[0] + 6, p[1] - 0.5);
+    }
+
+    // 공항 마커
+    var from = fromAp(), to = toAp();
+    for (i = 0; i < AIRPORTS.length; i++) {
+      var a = AIRPORTS[i];
+      var sp = toScreen(a.lat, a.lon);
+      if (!inView(sp[0], sp[1], 20)) continue;
+      var sel = a.iata === from.iata || a.iata === to.iata;
+      if (!sel) {
+        ctx.beginPath(); ctx.arc(sp[0], sp[1], Math.max(2.2, Math.min(3.2, k * 0.06)), 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(140,195,235,.62)'; ctx.fill();
+        if (k >= 22) {
+          ctx.font = '600 9.5px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif';
+          ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(4,15,27,.8)';
+          ctx.strokeText(a.iata, sp[0] + 6, sp[1] + 0.5);
+          ctx.fillStyle = 'rgba(150,192,224,.82)'; ctx.fillText(a.iata, sp[0] + 6, sp[1] + 0.5);
+        }
+      }
+    }
+    for (i = 0; i < 2; i++) {
+      var aa = i === 0 ? from : to;
+      var ss = toScreen(aa.lat, aa.lon);
+      if (!inView(ss[0], ss[1], 40)) continue;
+      ctx.beginPath(); ctx.arc(ss[0], ss[1], 13, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(62,166,255,.35)'; ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.beginPath(); ctx.arc(ss[0], ss[1], 4.2, 0, Math.PI * 2);
+      ctx.fillStyle = '#6cc0ff'; ctx.fill();
+      ctx.lineWidth = 3.5; ctx.strokeStyle = 'rgba(4,15,27,.85)';
+      ctx.font = '800 14px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif';
+      ctx.strokeText(aa.iata, ss[0] + 10, ss[1] - 5);
+      ctx.fillStyle = '#cfe8ff'; ctx.fillText(aa.iata, ss[0] + 10, ss[1] - 5);
+      ctx.font = '600 11px -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic",sans-serif';
+      ctx.strokeText(aa.city, ss[0] + 10, ss[1] + 10);
+      ctx.fillStyle = 'rgba(185,214,238,.9)'; ctx.fillText(aa.city, ss[0] + 10, ss[1] + 10);
+    }
+
+    // 항로 (대권) 점선
+    if (route.pts.length > 1) {
+      ctx.save();
+      ctx.beginPath();
+      for (i = 0; i < route.pts.length; i++) {
+        var rp = toScreen(route.pts[i].lat, route.pts[i].lon);
+        if (i === 0) ctx.moveTo(rp[0], rp[1]); else ctx.lineTo(rp[0], rp[1]);
+      }
+      ctx.setLineDash([k > 45 ? 7 : 5, k > 45 ? 8 : 6]);
+      ctx.lineCap = 'round';
+      ctx.lineWidth = 1.8; ctx.strokeStyle = 'rgba(130,195,250,.52)';
+      ctx.stroke();
+
+      // 진행한 구간 강조
+      var cur = activePos();
+      if (cur && route.totalKm > 0) {
+        var frac = cur.frac != null ? cur.frac : clamp(progressOf(cur), 0, 100) / 100;
+        var n = Math.max(1, Math.round(frac * (route.pts.length - 1)));
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        for (i = 0; i <= n; i++) {
+          var q = toScreen(route.pts[i].lat, route.pts[i].lon);
+          if (i === 0) ctx.moveTo(q[0], q[1]); else ctx.lineTo(q[0], q[1]);
+        }
+        ctx.lineWidth = 2.6; ctx.strokeStyle = 'rgba(108,192,255,.9)';
+        ctx.shadowColor = 'rgba(62,166,255,.8)'; ctx.shadowBlur = 10;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 비행기
+    var pos = activePos();
+    if (pos) {
+      var pp = toScreen(pos.lat, pos.lon);
+      var hdg = pos.hdg;
+      var size = capture ? 60 : 48;
+      ctx.save();
+      ctx.translate(pp[0], pp[1]);
+      if (hdg != null && isFinite(hdg)) ctx.rotate(rad(hdg));
+      drawPlane(size);
+      ctx.restore();
+    }
+  }
+
+  /* ------------------------------------------------------------------ *
+   *  비행 상태 계산
+   * ------------------------------------------------------------------ */
+  function activePos() {
+    if (sim.on) {
+      var p = gcInterp(route.from, route.to, sim.t);
+      var p0 = gcInterp(route.from, route.to, Math.max(0, sim.t - 0.006));
+      var p1 = gcInterp(route.from, route.to, Math.min(1, sim.t + 0.006));
+      return { lat: p.lat, lon: p.lon, speedKph: sim.speedKph, altM: sim.altFt * 0.3048, hdg: bearingDeg(p0, p1), frac: sim.t, src: 'sim' };
+    }
+    if (gps.lat != null) {
+      return { lat: gps.lat, lon: gps.lon, speedKph: gps.speedKph, altM: gps.altM, hdg: gps.hdg, src: 'gps' };
+    }
+    return null;
+  }
+  function progressOf(pos) {
+    if (!pos || !route.totalKm) return 0;
+    var rem = haversineKm(pos, route.to);
+    return clamp((route.totalKm - rem) / route.totalKm * 100, 0, 100);
+  }
+
+  function pad2(n) { return n < 10 ? '0' + n : '' + n; }
+  function fmtInt(n) { return Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+  function fmtDur(minutes) {
+    var m = Math.max(0, Math.round(minutes));
+    if (m >= 60) return Math.floor(m / 60) + 'h ' + pad2(m % 60) + 'm';
+    return m + 'm';
+  }
+
+  /* ------------------------------------------------------------------ *
+   *  DOM 갱신
+   * ------------------------------------------------------------------ */
+  var lastUi = 0;
+  function updateHeader() {
+    var f = fromAp(), t = toAp();
+    $('flightNo').textContent = settings.flight || 'FLIGHT';
+    $('routeCode').innerHTML = f.iata + '<span>→</span>' + t.iata;
+    $('cardMeta').textContent = settings.memo || '';
+    $('cardTip').textContent = '';
+    $('cardTip').classList.remove('show');
+  }
+
+  function updateBadge() {
+    var b = $('modeBadge'), tx = $('modeText');
+    b.className = 'badge';
+    if (sim.on) { b.classList.add('sim'); tx.textContent = 'SIM · 미리보기'; }
+    else if (gps.status === 'live') { b.classList.add('live'); tx.textContent = 'LIVE GPS'; }
+    else if (gps.status === 'denied') { b.classList.add('wait'); tx.textContent = 'GPS 권한 필요'; }
+    else if (gps.status === 'unavailable' || gps.status === 'unsupported') { b.classList.add('wait'); tx.textContent = 'GPS 사용 불가'; }
+    else { b.classList.add('wait'); tx.textContent = 'GPS 대기'; }
+
+    var hint = $('hint');
+    var msg = '';
+    if (!sim.on) {
+      if (gps.status === 'live') msg = '';
+      else if (gps.status === 'denied') msg = '위치 권한을 허용하면 실제 GPS로 추적해요 · ✈️ 미리보기로 먼저 볼 수 있어요';
+      else if (gps.status === 'unavailable' || gps.status === 'unsupported') msg = '이 기기에서 GPS를 쓸 수 없어요 · ✈️ 미리보기로 화면을 볼 수 있어요';
+      else msg = 'GPS 위치를 받는 중… ✈️ 비행 미리보기로 먼저 볼 수 있어요';
+    }
+    if (msg) { hint.textContent = msg; hint.classList.add('show'); } else hint.classList.remove('show');
+  }
+
+  function updateTelemetry(now) {
+    if (now - lastUi < 120) return;
+    lastUi = now;
+    var pos = activePos();
+    if (!pos) {
+      $('valRemain').textContent = '----';
+      $('valEta').textContent = '----';
+      $('valSpeed').textContent = '---';
+      $('valAlt').textContent = '----';
+      $('valAltM').textContent = '';
+      $('valHdg').textContent = '---°';
+      $('valPct').textContent = '0%';
+      $('progBar').style.width = '0%';
+      return;
+    }
+    var remaining = haversineKm(pos, route.to);
+    var prog = progressOf(pos);
+    var spd = (pos.speedKph != null && isFinite(pos.speedKph)) ? pos.speedKph : null;
+
+    $('valSpeed').textContent = spd != null ? fmtInt(spd) : '---';
+    if (pos.altM != null && isFinite(pos.altM)) {
+      $('valAlt').textContent = fmtInt(pos.altM / 0.3048);
+      $('valAltM').textContent = ' (' + fmtInt(pos.altM) + ' m)';
+    } else {
+      $('valAlt').textContent = '----';
+      $('valAltM').textContent = '';
+    }
+    if (pos.hdg != null && isFinite(pos.hdg)) {
+      var h = Math.round(pos.hdg) % 360; if (h < 0) h += 360;
+      $('valHdg').textContent = ('00' + h).slice(-3) + '°';
+    } else {
+      $('valHdg').textContent = '---°';
+    }
+    $('progBar').style.width = prog.toFixed(1) + '%';
+    $('valPct').textContent = Math.round(prog) + '%';
+
+    if (spd != null && spd > 8 && remaining < 9000) {
+      var hrs = remaining / spd;
+      $('valRemain').textContent = fmtDur(hrs * 60);
+      var eta = new Date(Date.now() + hrs * 3600 * 1000);
+      $('valEta').textContent = pad2(eta.getHours()) + ':' + pad2(eta.getMinutes());
+    } else {
+      $('valRemain').textContent = '----';
+      $('valEta').textContent = '----';
+    }
+  }
+
+  /* ------------------------------------------------------------------ *
+   *  시뮬레이션 · 따라가기
+   * ------------------------------------------------------------------ */
+  function centerOn(lat, lon) { view.cx = mercX(lon); view.cy = mercY(lat); }
+
+  function setSim(on) {
+    sim.on = !!on;
+    sim.t = 0.34;
+    var btn = $('btnSim');
+    btn.classList.toggle('sim-on', sim.on);
+    btn.setAttribute('aria-pressed', sim.on ? 'true' : 'false');
+    if (sim.on) {
+      follow = true;
+      view.scale = 360 * FOLLOW_K;
+      var p = gcInterp(route.from, route.to, sim.t);
+      centerOn(p.lat, p.lon);
+      $('btnFollow').classList.add('follow-on');
+    } else {
+      follow = false;
+      $('btnFollow').classList.remove('follow-on');
+      fitRoute();
+    }
+    updateBadge();
+    lastUi = 0;
+  }
+
+  /* ------------------------------------------------------------------ *
+   *  GPS
+   * ------------------------------------------------------------------ */
+  var watchId = null;
+  function startGps() {
+    if (!('geolocation' in navigator)) { gps.status = 'unsupported'; updateBadge(); return; }
+    gps.status = 'waiting';
+    updateBadge();
+    try {
+      watchId = navigator.geolocation.watchPosition(onGpsPos, onGpsErr, {
+        enableHighAccuracy: true, maximumAge: 1000, timeout: 20000
+      });
+    } catch (e) { gps.status = 'unavailable'; updateBadge(); }
+  }
+  function onGpsPos(p) {
+    var c = p.coords, now = p.timestamp || Date.now();
+    var prev = gps.prev;
+    var speedMs = (typeof c.speed === 'number' && isFinite(c.speed) && c.speed >= 0) ? c.speed : null;
+    var hdg = (typeof c.heading === 'number' && isFinite(c.heading) && !(c.speed != null && c.speed < 0.5 && c.heading === 0)) ? c.heading : null;
+    if (prev && now - prev.ts > 400) {
+      var distM = haversineKm(prev, c) * 1000;
+      var dt = (now - prev.ts) / 1000;
+      if (speedMs == null) speedMs = dt > 0 ? Math.max(0, distM / dt) : null;
+      if (hdg == null && distM > 3) hdg = bearingDeg(prev, c);
+    }
+    if (hdg == null) hdg = gps.hdg;
+    gps.prev = { lat: c.latitude, lon: c.longitude, ts: now };
+    gps.lat = c.latitude; gps.lon = c.longitude;
+    gps.speedKph = speedMs != null ? speedMs * 3.6 : null;
+    gps.altM = (typeof c.altitude === 'number' && isFinite(c.altitude)) ? c.altitude : null;
+    gps.hdg = hdg;
+    gps.acc = c.accuracy;
+    gps.ts = now;
+    gps.status = 'live';
+
+    if (!gps.moved) {
+      gps.moved = true;
+      if (!sim.on) { follow = true; $('btnFollow').classList.add('follow-on'); if (view.scale < 360 * 20) view.scale = 360 * FOLLOW_K; centerOn(gps.lat, gps.lon); }
+    }
+    updateBadge();
+    lastUi = 0;
+  }
+  function onGpsErr(err) {
+    if (err && err.code === 1) gps.status = 'denied';
+    else if (!gps.lat) gps.status = 'unavailable';
+    updateBadge();
+  }
+
+  /* ------------------------------------------------------------------ *
+   *  설정 시트 · 공항 선택
+   * ------------------------------------------------------------------ */
+  function renderSettings() {
+    var f = fromAp(), t = toAp();
+    $('inFlight').value = settings.flight;
+    $('inMemo').value = settings.memo;
+    $('fromIata').textContent = f.iata; $('fromName').textContent = f.name;
+    $('toIata').textContent = t.iata; $('toName').textContent = t.name;
+  }
+  function openSheet() { renderSettings(); $('sheet').classList.add('show'); $('backdrop').classList.add('show'); }
+  function closeSheet() { $('sheet').classList.remove('show'); $('backdrop').classList.remove('show'); $('inFlight').blur(); $('inMemo').blur(); }
+
+  function onRouteChange() {
+    if (settings.from === settings.to) return;
+    saveSettings();
+    buildRoute();
+    sim.t = 0.34;
+    updateHeader();
+    if (sim.on) { var p = gcInterp(route.from, route.to, sim.t); if (follow) centerOn(p.lat, p.lon); }
+    else if (!follow) fitRoute();
+    else { /* GPS 따라가는 중이면 유지 */ }
+    lastUi = 0;
+  }
+
+  function renderPicker() {
+    var q = ($('pickerSearch').value || '').trim().toLowerCase();
+    var list = $('pickerList');
+    list.innerHTML = '';
+    var groups = [['dom', '국내 공항'], ['int', '국제 공항 (근거리)']];
+    var any = false;
+    groups.forEach(function (g) {
+      var items = AIRPORTS.filter(function (a) {
+        if (a.grp !== g[0]) return false;
+        if (!q) return true;
+        return (a.iata + ' ' + a.name + ' ' + a.city).toLowerCase().indexOf(q) >= 0;
+      });
+      if (!items.length) return;
+      any = true;
+      var h = document.createElement('div'); h.className = 'picker-group'; h.textContent = g[1]; list.appendChild(h);
+      items.forEach(function (a) {
+        var cur = pickerFor === 'from' ? settings.from : settings.to;
+        var b = document.createElement('button'); b.type = 'button'; b.className = 'ap-row' + (a.iata === cur ? ' sel' : '');
+        b.innerHTML = '<span class="code"></span><span class="nm"><b></b><small></small></span><span class="chk"></span>';
+        b.querySelector('.code').textContent = a.iata;
+        b.querySelector('b').textContent = a.name;
+        b.querySelector('small').textContent = a.city + ' · ' + a.lat.toFixed(2) + '°, ' + a.lon.toFixed(2) + '°';
+        b.querySelector('.chk').textContent = a.iata === cur ? '✓' : '';
+        b.addEventListener('click', function () { applyPick(a.iata); });
+        list.appendChild(b);
+      });
+    });
+    if (!any) {
+      var e = document.createElement('div'); e.className = 'picker-group'; e.style.textAlign = 'center'; e.style.paddingTop = '32px';
+      e.textContent = '검색 결과가 없습니다'; list.appendChild(e);
+    }
+  }
+  function openPicker(which) {
+    pickerFor = which;
+    $('pickerTitle').textContent = which === 'from' ? '출발 공항 선택' : '도착 공항 선택';
+    $('pickerSearch').value = '';
+    renderPicker();
+    $('picker').classList.add('show');
+  }
+  function closePicker() { $('picker').classList.remove('show'); $('pickerSearch').blur(); }
+  function applyPick(code) {
+    var prevFrom = settings.from, prevTo = settings.to;
+    if (pickerFor === 'from') {
+      if (code === settings.to) settings.to = prevFrom;
+      settings.from = code;
+    } else {
+      if (code === settings.from) settings.from = prevTo;
+      settings.to = code;
+    }
+    closePicker();
+    renderSettings();
+    onRouteChange();
+  }
+
+  /* ------------------------------------------------------------------ *
+   *  캡처 모드
+   * ------------------------------------------------------------------ */
+  function enterCapture() {
+    capture = true;
+    document.body.classList.add('capture');
+  }
+  function exitCapture() {
+    capture = false;
+    document.body.classList.remove('capture');
+  }
+
+  /* ------------------------------------------------------------------ *
+   *  포인터 · 휠 조작
+   * ------------------------------------------------------------------ */
+  var pointers = new Map();
+  var dragMoved = 0, downAt = 0, pinchDist = 0;
+
+  function zoomAt(px, py, factor) {
+    var ns = clamp(view.scale * factor, MIN_SCALE, MAX_SCALE);
+    if (follow) { view.scale = ns; return; }
+    var wx = view.cx + (px - W / 2) / view.scale;
+    var wy = view.cy + (py - H / 2) / view.scale;
+    view.scale = ns;
+    view.cx = wx - (px - W / 2) / ns;
+    view.cy = wy - (py - H / 2) / ns;
+  }
+  function userPan() { if (follow) { follow = false; $('btnFollow').classList.remove('follow-on'); } }
+
+  canvas.addEventListener('pointerdown', function (e) {
+    if (canvas.setPointerCapture) { try { canvas.setPointerCapture(e.pointerId); } catch (err) {} }
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    dragMoved = 0; downAt = performance.now();
+    if (pointers.size === 2) {
+      var arr = Array.from(pointers.values());
+      pinchDist = Math.hypot(arr[0].x - arr[1].x, arr[0].y - arr[1].y);
+    }
+  });
+  canvas.addEventListener('pointermove', function (e) {
+    var p = pointers.get(e.pointerId); if (!p) return;
+    var dx = e.clientX - p.x, dy = e.clientY - p.y;
+    p.x = e.clientX; p.y = e.clientY;
+    if (pointers.size === 2) {
+      var arr = Array.from(pointers.values());
+      var dist = Math.hypot(arr[0].x - arr[1].x, arr[0].y - arr[1].y);
+      var mx = (arr[0].x + arr[1].x) / 2, my = (arr[0].y + arr[1].y) / 2;
+      if (pinchDist > 0) { zoomAt(mx, my, dist / pinchDist); }
+      pinchDist = dist; dragMoved += Math.abs(dx) + Math.abs(dy);
+      return;
+    }
+    if (pointers.size === 1) {
+      dragMoved += Math.abs(dx) + Math.abs(dy);
+      if (dragMoved > 4) {
+        view.cx -= dx / view.scale; view.cy -= dy / view.scale;
+        userPan();
+      }
+    }
+  });
+  function endPointer(e) {
+    if (!pointers.has(e.pointerId)) return;
+    pointers.delete(e.pointerId);
+    if (pointers.size < 2) pinchDist = 0;
+    if (pointers.size === 0) {
+      var dt = performance.now() - downAt;
+      if (capture && dragMoved < 8 && dt < 500) exitCapture();
+    }
+  }
+  canvas.addEventListener('pointerup', endPointer);
+  canvas.addEventListener('pointercancel', endPointer);
+  canvas.addEventListener('wheel', function (e) {
+    e.preventDefault();
+    zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015));
+  }, { passive: false });
+  canvas.addEventListener('dblclick', function (e) { zoomAt(e.clientX, e.clientY, 1.8); });
+
+  /* ------------------------------------------------------------------ *
+   *  이벤트 연결
+   * ------------------------------------------------------------------ */
+  $('card').addEventListener('click', function () { if (capture) exitCapture(); else openSheet(); });
+  $('btnSim').addEventListener('click', function () { setSim(!sim.on); });
+  $('btnCapture').addEventListener('click', enterCapture);
+  $('btnFollow').addEventListener('click', function () {
+    var pos = activePos();
+    follow = true; $('btnFollow').classList.add('follow-on');
+    if (pos) { if (view.scale < 360 * 24) view.scale = 360 * FOLLOW_K; centerOn(pos.lat, pos.lon); }
+  });
+  $('btnSettings').addEventListener('click', openSheet);
+  $('sheetClose').addEventListener('click', closeSheet);
+  $('backdrop').addEventListener('click', closeSheet);
+  $('btnSave').addEventListener('click', function () {
+    saveSettings();
+    var b = $('btnSave'); b.textContent = '저장됨 ✓';
+    setTimeout(function () { b.textContent = '저장'; closeSheet(); }, 380);
+  });
+  $('inFlight').addEventListener('input', function () {
+    settings.flight = this.value.toUpperCase().replace(/\s+/g, '');
+    if (this.value !== settings.flight) this.value = settings.flight;
+    saveSettings(); updateHeader();
+  });
+  $('inMemo').addEventListener('input', function () {
+    settings.memo = this.value; saveSettings(); updateHeader();
+  });
+  $('pickFrom').addEventListener('click', function () { openPicker('from'); });
+  $('pickTo').addEventListener('click', function () { openPicker('to'); });
+  $('btnSwap').addEventListener('click', function () {
+    var a = settings.from; settings.from = settings.to; settings.to = a;
+    renderSettings(); onRouteChange();
+  });
+  $('btnQuick').addEventListener('click', function () {
+    if (settings.from === 'CJU' && settings.to === 'GMP') { settings.from = 'GMP'; settings.to = 'CJU'; }
+    else { settings.from = 'CJU'; settings.to = 'GMP'; }
+    renderSettings(); onRouteChange();
+  });
+  $('pickerClose').addEventListener('click', closePicker);
+  $('pickerSearch').addEventListener('input', renderPicker);
+
+  window.addEventListener('resize', function () { resize(); if (!follow) fitRoute(); });
+
+  /* ------------------------------------------------------------------ *
+   *  메인 루프
+   * ------------------------------------------------------------------ */
+  var lastT = 0;
+  function loop(now) {
+    var dt = lastT ? Math.min(0.1, (now - lastT) / 1000) : 0.016;
+    lastT = now;
+
+    if (sim.on && route.totalKm > 0) {
+      sim.t += dt * (sim.speedKph / route.totalKm) / 3600;
+      if (sim.t >= 0.992) sim.t = 0.05;
+    }
+    if (follow) {
+      var pos = activePos();
+      if (pos) {
+        var tx = mercX(pos.lon), ty = mercY(pos.lat);
+        var a = dt > 0 ? Math.min(1, dt * 3.2) : 1;
+        view.cx += (tx - view.cx) * a;
+        view.cy += (ty - view.cy) * a;
+      }
+    }
+    render(now);
+    updateTelemetry(now);
+    requestAnimationFrame(loop);
+  }
+
+  /* ------------------------------------------------------------------ *
+   *  초기화
+   * ------------------------------------------------------------------ */
+  resize();
+  buildRoute();
+  updateHeader();
+  fitRoute();
+  updateBadge();
+  startGps();
+  requestAnimationFrame(loop);
+
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('./sw.js').catch(function () { /* file:// 등은 무시 */ });
+    });
+  }
+
+  // 검증용 핸들
+  window.flightApp = {
+    toggleSim: function (on) { setSim(on == null ? !sim.on : on); },
+    enterCapture: enterCapture,
+    exitCapture: exitCapture,
+    openSettings: openSheet,
+    state: function () {
+      return {
+        settings: settings, simOn: sim.on, simT: sim.t, capture: capture, follow: follow,
+        view: { cx: view.cx, cy: view.cy, scale: view.scale },
+        gpsStatus: gps.status,
+        remainingText: $('valRemain').textContent, etaText: $('valEta').textContent,
+        speedText: $('valSpeed').textContent, altText: $('valAlt').textContent,
+        altMText: $('valAltM').textContent, hdgText: $('valHdg').textContent, pctText: $('valPct').textContent,
+        routeKm: route.totalKm, landPolygons: landPaths.length
+      };
+    }
+  };
+})();
