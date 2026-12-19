@@ -187,7 +187,7 @@
     try { localStorage.setItem(FAV_KEY, JSON.stringify(favorites)); } catch (e) { /* 저장소 막혀도 동작 */ }
   }
   loadFavorites();
-  var favSaveTimer = 0, toastTimer = 0;
+  var toastTimer = 0;
 
   var view = { cx: 0, cy: 0, scale: 360 * 48 };
   var MIN_SCALE = 360 * 4.2, MAX_SCALE = 360 * 900, FOLLOW_K = 62; // FOLLOW_K: 1도 = 62px
@@ -957,8 +957,8 @@
   /* ------------------------------------------------------------------ *
    *  설정 시트 · 공항 선택
    * ------------------------------------------------------------------ */
-  /* ---- 자주 가는 노선 (즐겨찾기) ---- */
-  function favLabel(f) { return (f.flight || '노선만') + ' · ' + f.from + ' → ' + f.to; }
+  /* ---- 자주 가는 노선 (즐겨찾기) — 노선 바로 아래 칩으로 표시 ---- */
+  function favLabel(f) { return (f.flight ? f.flight + ' · ' : '') + f.from + ' → ' + f.to; }
   function favKey(f) { return f.flight + '|' + f.from + '|' + f.to; }
   function showToast(msg) {
     var t = $('toast'); if (!t) return;
@@ -966,51 +966,50 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { t.classList.remove('show'); }, 1800);
   }
+  function toggleQuickRoute() {
+    if (settings.from === 'CJU' && settings.to === 'GMP') { settings.from = 'GMP'; settings.to = 'CJU'; }
+    else { settings.from = 'CJU'; settings.to = 'GMP'; }
+    renderSettings(); onRouteChange();
+  }
   function renderFavorites() {
-    var list = $('favList'); if (!list) return;
-    list.innerHTML = '';
+    var box = $('favChips'); if (!box) return;
+    box.innerHTML = '';
+    var hint = $('favHint');
     if (!favorites.length) {
-      var e = document.createElement('div'); e.className = 'fav-empty';
-      e.textContent = '저장된 노선이 없어요. 위 ⭐ 버튼으로 현재 노선을 저장해 보세요.';
-      list.appendChild(e);
+      if (hint) hint.style.display = '';
+      var q = document.createElement('button'); q.type = 'button'; q.className = 'chip'; q.id = 'btnQuick';
+      q.textContent = 'CJU ⇄ GMP 자주 쓰는 노선';
+      q.addEventListener('click', toggleQuickRoute);
+      box.appendChild(q);
       return;
     }
+    if (hint) hint.style.display = 'none';
     favorites.forEach(function (fav, idx) {
       var label = favLabel(fav);
-      var row = document.createElement('div'); row.className = 'fav-item';
-      var apply = document.createElement('button'); apply.type = 'button'; apply.className = 'fav-apply';
-      apply.setAttribute('aria-label', label + ' 불러오기');
-      var star = document.createElement('span'); star.className = 'fav-star'; star.setAttribute('aria-hidden', 'true'); star.textContent = '⭐';
-      var txt = document.createElement('span'); txt.className = 'fav-text'; txt.textContent = label;
-      apply.appendChild(star); apply.appendChild(txt);
+      var chip = document.createElement('div'); chip.className = 'fav-chip';
+      var apply = document.createElement('button'); apply.type = 'button'; apply.className = 'fav-chip-apply';
+      apply.setAttribute('aria-label', label + ' 적용'); apply.textContent = label;
       apply.addEventListener('click', function () { applyFavorite(idx); });
-      var del = document.createElement('button'); del.type = 'button'; del.className = 'fav-del';
+      var del = document.createElement('button'); del.type = 'button'; del.className = 'fav-chip-del';
       del.setAttribute('aria-label', label + ' 삭제'); del.title = '삭제'; del.textContent = '×';
       del.addEventListener('click', function (ev) { ev.stopPropagation(); removeFavorite(idx); });
-      row.appendChild(apply); row.appendChild(del); list.appendChild(row);
+      chip.appendChild(apply); chip.appendChild(del); box.appendChild(chip);
     });
   }
-  function saveCurrentFavorite() {
-    // 현재 입력칸에 적힌 편명을 우선 사용 (아직 input 이벤트가 없었더라도 반영)
-    var flight = String($('inFlight').value || '').trim().toUpperCase().replace(/\s+/g, '');
-    if (flight !== settings.flight) { settings.flight = flight; saveSettings(); updateHeader(); }
-    var fav = { flight: flight, from: settings.from, to: settings.to, ts: Date.now() };
-    var b = $('btnFavSave');
-    if (fav.from === fav.to) { showToast('출발·도착 공항이 같아 저장할 수 없어요'); return; }
+  // 자주 가는 노선에 추가 — 같은 편명+노선이 있으면 맨 앞으로 갱신
+  function addFavorite(flight, from, to) {
+    if (!AP_BY_CODE[from] || !AP_BY_CODE[to] || from === to) return false;
+    var fav = {
+      flight: String(flight || '').trim().toUpperCase().replace(/\s+/g, ''),
+      from: from, to: to, ts: Date.now()
+    };
     var key = favKey(fav);
-    var before = favorites.length;
     favorites = favorites.filter(function (f) { return favKey(f) !== key; });
-    var existed = favorites.length !== before;
     favorites.unshift(fav);
     if (favorites.length > FAV_MAX) favorites.length = FAV_MAX;
     saveFavorites();
     renderFavorites();
-    if (b) {
-      b.classList.add('saved');
-      b.textContent = existed ? '⭐ 이미 저장된 노선이에요' : '⭐ 저장됨 · ' + favLabel(fav);
-      clearTimeout(favSaveTimer);
-      favSaveTimer = setTimeout(function () { b.classList.remove('saved'); b.textContent = '⭐ 현재 노선 저장'; }, 1800);
-    }
+    return true;
   }
   function applyFavorite(idx) {
     var fav = favorites[idx]; if (!fav) return;
@@ -1207,7 +1206,12 @@
   $('sheetClose').addEventListener('click', closeSheet);
   $('backdrop').addEventListener('click', closeSheet);
   $('btnSave').addEventListener('click', function () {
+    // 입력칸 값을 설정에 반영해 저장하고, 같은 노선을 자주 가는 노선에 자동 등록
+    settings.flight = String($('inFlight').value || '').trim().toUpperCase().replace(/\s+/g, '');
+    settings.memo = String($('inMemo').value || '');
     saveSettings();
+    updateHeader();
+    addFavorite(settings.flight, settings.from, settings.to);
     var b = $('btnSave'); b.textContent = '저장됨 ✓';
     setTimeout(function () { b.textContent = '저장'; closeSheet(); }, 380);
   });
@@ -1225,14 +1229,8 @@
     var a = settings.from; settings.from = settings.to; settings.to = a;
     renderSettings(); onRouteChange();
   });
-  $('btnQuick').addEventListener('click', function () {
-    if (settings.from === 'CJU' && settings.to === 'GMP') { settings.from = 'GMP'; settings.to = 'CJU'; }
-    else { settings.from = 'CJU'; settings.to = 'GMP'; }
-    renderSettings(); onRouteChange();
-  });
   $('pickerClose').addEventListener('click', closePicker);
   $('pickerSearch').addEventListener('input', renderPicker);
-  $('btnFavSave').addEventListener('click', saveCurrentFavorite);
 
   window.addEventListener('resize', function () { resize(); if (!follow) fitRoute(); });
 

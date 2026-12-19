@@ -172,34 +172,26 @@
   .ap-btn .ap-name { font-size: 11.5px; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .swap-btn { appearance: none; width: 44px; height: 44px; border-radius: 50%; border: 1px solid rgba(160,205,245,.2);
     background: rgba(46,143,230,.2); color: var(--accent-2); font-size: 18px; cursor: pointer; }
-  .quick-row { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
-  .chip { appearance: none; border: 1px solid rgba(160,205,245,.2); background: rgba(46,143,230,.14); color: #b9dcff;
-    font-family: var(--font); font-size: 12.5px; font-weight: 600; padding: 8px 12px; border-radius: 999px; cursor: pointer; }
-  .chip:active { background: rgba(46,143,230,.3); }
   .save-btn { appearance: none; width: 100%; height: 52px; border-radius: 16px; border: none; cursor: pointer;
     background: linear-gradient(180deg, #2e8fe6, #1c6fc4); color: #fff; font-family: var(--font); font-size: 16px; font-weight: 700; margin-top: 4px; }
   .sheet-note { font-size: 11px; color: var(--muted); text-align: center; margin-top: 10px; line-height: 1.5; }
 
-  /* 자주 가는 노선 (즐겨찾기) */
-  .fav-field { margin-top: 16px; padding-top: 14px; border-top: 1px solid rgba(160,205,245,.12); }
-  .fav-save-btn { appearance: none; width: 100%; height: 46px; border-radius: 14px; border: 1px dashed rgba(255,214,102,.5);
-    background: rgba(255,214,102,.10); color: #ffe08a; font-family: var(--font); font-size: 14px; font-weight: 700;
-    cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 10px;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: background .2s, transform .12s, border-color .2s; }
-  .fav-save-btn:active { background: rgba(255,214,102,.2); transform: scale(.98); }
-  .fav-save-btn.saved { border-style: solid; border-color: rgba(255,214,102,.75); background: rgba(255,214,102,.22); }
-  .fav-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
-  .fav-empty { font-size: 12px; color: var(--muted); text-align: center; padding: 6px 4px 2px; line-height: 1.5; }
-  .fav-item { display: flex; align-items: stretch; gap: 6px; }
-  .fav-apply { appearance: none; flex: 1; min-width: 0; min-height: 44px; border-radius: 13px; border: 1px solid rgba(160,205,245,.18);
-    background: rgba(6,18,30,.8); color: var(--text); font-family: var(--font); font-size: 14px; font-weight: 700;
-    text-align: left; padding: 0 12px; cursor: pointer; display: flex; align-items: center; gap: 7px; }
-  .fav-apply:active { background: rgba(46,143,230,.2); }
-  .fav-apply .fav-star { flex: none; font-size: 12px; }
-  .fav-apply .fav-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; letter-spacing: .01em; }
-  .fav-del { appearance: none; flex: none; width: 44px; border-radius: 13px; border: 1px solid rgba(160,205,245,.14);
-    background: rgba(150,190,225,.08); color: var(--muted); font-family: var(--font); font-size: 17px; line-height: 1; cursor: pointer; }
-  .fav-del:active { background: rgba(255,120,120,.24); color: #ffb3b3; }
+  /* 자주 가는 노선 칩 (노선 바로 아래) */
+  .fav-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .chip { appearance: none; border: 1px solid rgba(160,205,245,.2); background: rgba(46,143,230,.14); color: #b9dcff;
+    font-family: var(--font); font-size: 12.5px; font-weight: 600; padding: 8px 12px; border-radius: 999px; cursor: pointer; }
+  .chip:active { background: rgba(46,143,230,.3); }
+  .fav-chip { display: inline-flex; align-items: stretch; max-width: 100%; border: 1px solid rgba(160,205,245,.22);
+    border-radius: 999px; overflow: hidden; background: rgba(46,143,230,.14); }
+  .fav-chip-apply { appearance: none; border: none; background: transparent; color: #b9dcff;
+    font-family: var(--font); font-size: 12.5px; font-weight: 700; min-height: 36px; padding: 0 10px 0 13px;
+    cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: .01em; }
+  .fav-chip-apply:active { background: rgba(46,143,230,.28); }
+  .fav-chip-del { appearance: none; flex: none; border: none; border-left: 1px solid rgba(160,205,245,.16);
+    background: transparent; color: var(--muted); font-family: var(--font); font-size: 15px; line-height: 1;
+    min-width: 30px; padding: 0 9px; cursor: pointer; }
+  .fav-chip-del:active { background: rgba(255,120,120,.24); color: #ffb3b3; }
+  .fav-hint { font-size: 11px; color: var(--muted); margin-top: 7px; line-height: 1.45; }
   .toast { position: fixed; z-index: 30; left: 50%; transform: translateX(-50%) translateY(8px);
     bottom: calc(env(safe-area-inset-bottom, 0px) + 112px); max-width: calc(100% - 40px);
     font-size: 12px; font-weight: 600; color: #fff; background: rgba(20,44,68,.94); border: 1px solid rgba(110,190,255,.45);
@@ -327,20 +319,14 @@
       <button class="swap-btn" id="btnSwap" type="button" aria-label="출발·도착 바꾸기">⇄</button>
       <button class="ap-btn" id="pickTo" type="button"><div class="ap-iata" id="toIata">GMP</div><div class="ap-name" id="toName">김포국제공항</div></button>
     </div>
-    <div class="quick-row">
-      <button class="chip" id="btnQuick" type="button">CJU ⇄ GMP 자주 쓰는 노선</button>
-    </div>
+    <div class="fav-chips" id="favChips"></div>
+    <div class="fav-hint" id="favHint">저장을 누르면 자주 가는 노선이 여기에 쌓여요</div>
   </div>
   <div class="field">
     <div class="field-label">날짜 / 메모 (선택)</div>
     <input class="input" id="inMemo" type="text" placeholder="예: 2026.12.22" maxlength="40" autocomplete="off">
   </div>
   <button class="save-btn" id="btnSave" type="button">저장</button>
-  <div class="field fav-field" id="favField">
-    <div class="field-label">자주 가는 노선</div>
-    <button class="fav-save-btn" id="btnFavSave" type="button">⭐ 현재 노선 저장</button>
-    <div class="fav-list" id="favList"></div>
-  </div>
   <div class="sheet-note">입력한 항공편은 이 기기에 저장되어 비행기 모드에서도 유지됩니다.</div>
 </section>
 
