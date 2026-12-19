@@ -173,7 +173,16 @@
   var follow = true;
   var capture = false;
   var sim = { on: false, t: 0.34, speedKph: 516, altFt: 6381 };
-  var gps = { status: 'idle', lat: null, lon: null, speedKph: null, altM: null, hdg: null, acc: null, ts: 0, prev: null, moved: false };
+  var gps = { status: 'idle', lat: null, lon: null, speedKph: null, altM: null, hdg: null, acc: null, ts: 0, prev: null, moved: false, mock: false };
+  /* 지상/비행 판정 (실제 GPS 전용 · 미리보기는 항상 비행기)
+     - 비행 진입: 속도 ≥ 150 KPH 또는 고도 ≥ 1,500 ft
+     - 지상 복귀: 속도 < 120 KPH 이고 고도 < 1,300 ft (히스테리시스)
+     - 전환은 2.5초 이상 유지될 때만 반영해 이륙·착륙 중 깜빡임 방지 */
+  var AIR = { enterKph: 150, exitKph: 120, enterAltFt: 1500, exitAltFt: 1300, holdMs: 2500 };
+  var phase = 'air'; // 'air' | 'ground'
+  var phaseInit = false;
+  var phasePending = null;
+  var phaseSince = 0;
   var route = { from: null, to: null, pts: [], totalKm: 0 };
   var pickerFor = 'from';
 
@@ -332,10 +341,55 @@
     ctx.restore();
   }
 
+  function drawGroundDot(now, hdg, size) {
+    // iOS/나의 찾기 스타일 파란 점: 흰 테두리 + 은은한 파란 글로우 + 퍼지는 펄스 링 (+ 방향 콘)
+    var s = size / 32;
+    if (hdg != null && isFinite(hdg)) {
+      ctx.save();
+      ctx.rotate(rad(hdg));
+      var cone = ctx.createLinearGradient(0, 0, 0, -46 * s);
+      cone.addColorStop(0, 'rgba(86,176,255,.46)');
+      cone.addColorStop(1, 'rgba(86,176,255,0)');
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, 46 * s, -Math.PI / 2 - 0.46, -Math.PI / 2 + 0.46);
+      ctx.closePath();
+      ctx.fillStyle = cone;
+      ctx.fill();
+      ctx.restore();
+    }
+    var ph = (now % 2000) / 2000;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(0, 0, (11 + ph * 20) * s, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(62,166,255,' + (0.34 * (1 - ph)).toFixed(3) + ')';
+    ctx.fill();
+    ctx.restore();
+    ctx.save();
+    ctx.shadowColor = 'rgba(62,166,255,.95)';
+    ctx.shadowBlur = 16 * s;
+    ctx.beginPath();
+    ctx.arc(0, 0, 10.5 * s, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+    ctx.restore();
+    ctx.save();
+    var g = ctx.createRadialGradient(-2.6 * s, -3.2 * s, 1 * s, 0, 0, 8.2 * s);
+    g.addColorStop(0, '#7cc8ff');
+    g.addColorStop(0.55, '#3898f2');
+    g.addColorStop(1, '#1a72d8');
+    ctx.beginPath();
+    ctx.arc(0, 0, 7.8 * s, 0, Math.PI * 2);
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.restore();
+  }
+
   var stat = { k: 0, renderedAt: 0 };
   function render(now) {
     var k = view.scale / 360; // 1도 경도 = k px
     var i, x, y;
+    var groundPhase = updatePhase(now) === 'ground';
 
     // 배경 (심해)
     var bg = ctx.createLinearGradient(0, 0, 0, H);
@@ -609,16 +663,21 @@
       ctx.restore();
     }
 
-    // 비행기
+    // 현재 위치 마커 — 미리보기·비행 중: 비행기 / 실제 GPS 지상: 파란 동그라미
     var pos = activePos();
     if (pos) {
       var pp = toScreen(pos.lat, pos.lon);
       var hdg = pos.hdg;
       var size = capture ? 40 : 32;
+      var onGround = groundPhase && pos.src === 'gps';
       ctx.save();
       ctx.translate(pp[0], pp[1]);
-      if (hdg != null && isFinite(hdg)) ctx.rotate(rad(hdg));
-      drawPlane(size);
+      if (onGround) {
+        drawGroundDot(now, hdg, size);
+      } else {
+        if (hdg != null && isFinite(hdg)) ctx.rotate(rad(hdg));
+        drawPlane(size);
+      }
       ctx.restore();
     }
   }
@@ -638,6 +697,37 @@
     }
     return null;
   }
+  function phaseWant(pos) {
+    if (pos.src !== 'gps') return 'air';
+    var spd = (pos.speedKph != null && isFinite(pos.speedKph)) ? pos.speedKph : null;
+    var altFt = (pos.altM != null && isFinite(pos.altM)) ? pos.altM / 0.3048 : null;
+    if (phase === 'air') {
+      var slow = (spd == null) || spd < AIR.exitKph;
+      var low = (altFt == null) || altFt < AIR.exitAltFt;
+      return (slow && low) ? 'ground' : 'air';
+    }
+    var fast = spd != null && spd >= AIR.enterKph;
+    var high = altFt != null && altFt >= AIR.enterAltFt;
+    return (fast || high) ? 'air' : 'ground';
+  }
+
+  function updatePhase(now) {
+    var prev = phase;
+    var pos = activePos();
+    if (!pos || pos.src !== 'gps') {
+      phaseInit = false; phasePending = null; phase = 'air';
+      if (phase !== prev) updateBadge();
+      return phase;
+    }
+    var want = phaseWant(pos);
+    if (!phaseInit) { phaseInit = true; phase = want; phasePending = null; }
+    else if (want === phase) { phasePending = null; }
+    else if (phasePending !== want) { phasePending = want; phaseSince = now; }
+    else if (now - phaseSince >= AIR.holdMs) { phase = want; phasePending = null; }
+    if (phase !== prev) updateBadge();
+    return phase;
+  }
+
   function progressOf(pos) {
     if (!pos || !route.totalKm) return 0;
     var rem = haversineKm(pos, route.to);
@@ -698,7 +788,10 @@
     var b = $('modeBadge'), tx = $('modeText');
     b.className = 'badge';
     if (sim.on) { b.classList.add('sim'); tx.textContent = 'SIM · 미리보기'; }
-    else if (gps.status === 'live') { b.classList.add('live'); tx.textContent = 'LIVE GPS'; }
+    else if (gps.status === 'live') {
+      if (phase === 'ground') { b.classList.add('live', 'gnd'); tx.textContent = 'LIVE GPS · 지상'; }
+      else { b.classList.add('live'); tx.textContent = 'LIVE GPS · 비행 중'; }
+    }
     else if (gps.status === 'denied') { b.classList.add('wait'); tx.textContent = 'GPS 권한 필요'; }
     else if (gps.status === 'unavailable' || gps.status === 'unsupported') { b.classList.add('wait'); tx.textContent = 'GPS 사용 불가'; }
     else { b.classList.add('wait'); tx.textContent = 'GPS 대기'; }
@@ -803,7 +896,8 @@
       });
     } catch (e) { gps.status = 'unavailable'; updateBadge(); }
   }
-  function onGpsPos(p) {
+  function onGpsPos(p, isMock) {
+    if (gps.mock && !isMock) return;
     var c = p.coords, now = p.timestamp || Date.now();
     var prev = gps.prev;
     var speedMs = (typeof c.speed === 'number' && isFinite(c.speed) && c.speed >= 0) ? c.speed : null;
@@ -828,10 +922,12 @@
       gps.moved = true;
       if (!sim.on) { follow = true; $('btnFollow').classList.add('follow-on'); if (view.scale < 360 * 20) view.scale = 360 * FOLLOW_K; centerOn(gps.lat, gps.lon); }
     }
+    updatePhase(performance.now());
     updateBadge();
     lastUi = 0;
   }
   function onGpsErr(err) {
+    if (gps.mock) return;
     if (err && err.code === 1) gps.status = 'denied';
     else if (!gps.lat) gps.status = 'unavailable';
     updateBadge();
@@ -1098,6 +1194,28 @@
     },
     setZoom: function (k) { view.scale = clamp(360 * k, MIN_SCALE, MAX_SCALE); }, 
     toggleCollapse: function (v) { setCollapsed(v == null ? !collapsed : v); },
+    // 검증용 GPS 주입 (실제 onGpsPos와 같은 경로). null을 넣으면 실제 GPS로 복귀
+    feedGps: function (fix) {
+      if (!fix) {
+        gps.mock = false; gps.lat = null; gps.lon = null; gps.prev = null; gps.moved = false;
+        gps.status = 'waiting'; gps.speedKph = null; gps.altM = null; gps.hdg = null;
+        phaseInit = false; phasePending = null; phase = 'air';
+        updateBadge(); lastUi = 0;
+        return;
+      }
+      gps.mock = true;
+      var altM = (fix.altM != null) ? fix.altM : (fix.altFt != null ? fix.altFt * 0.3048 : null);
+      onGpsPos({
+        coords: {
+          latitude: fix.lat, longitude: fix.lon,
+          speed: (fix.speedKph != null && isFinite(fix.speedKph)) ? fix.speedKph / 3.6 : null,
+          heading: (fix.hdg != null) ? fix.hdg : null,
+          altitude: altM,
+          accuracy: fix.acc != null ? fix.acc : 5
+        },
+        timestamp: Date.now()
+      }, true);
+    },
     enterCapture: enterCapture,
     exitCapture: exitCapture,
     openSettings: openSheet,
@@ -1108,6 +1226,9 @@
         cardHeight: Math.round($('card').getBoundingClientRect().height),
         view: { cx: view.cx, cy: view.cy, scale: view.scale },
         gpsStatus: gps.status,
+        phase: phase, marker: (sim.on || phase !== 'ground') ? 'plane' : 'dot',
+        modeBadge: $('modeText').textContent,
+        gpsSpeedKph: gps.speedKph, gpsAltFt: (gps.altM != null ? gps.altM / 0.3048 : null),
         remainingText: $('valRemain').textContent, etaText: $('valEta').textContent,
         speedText: $('valSpeed').textContent, altText: $('valAlt').textContent,
         altMText: $('valAltM').textContent, hdgText: $('valHdg').textContent, pctText: $('valPct').textContent,
