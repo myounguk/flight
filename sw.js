@@ -1,7 +1,7 @@
 /* Flight Tracker — offline-first service worker.
    모든 자원을 설치 시 사전 캐시하고, 네트워크가 없어도 캐시만으로 동작한다.
-   v7: 노선 아래 즐겨찾기 칩 통합 — 저장 시 노선 자동 저장·칩 적용/삭제, index.html·app.js 반영. */
-const CACHE = 'flight-tracker-v7';
+   v8: 다크/라이트 화면 모드 전환 — 설정 시트 화면 모드 선택, 라이트 테마·지도 팔레트, localStorage 유지. */
+const CACHE = 'flight-tracker-v8';
 const ASSETS = [
   './',
   './index.html',

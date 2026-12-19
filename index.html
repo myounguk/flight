@@ -24,7 +24,22 @@
     --muted: #8da6bc;
     --glass: rgba(9, 22, 36, .74);
     --glass-border: rgba(160, 205, 245, .16);
+    --brand-text: #9dc4e4;
     --font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", Roboto, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+  }
+  /* ---------- 라이트 모드 (body.theme-light) ---------- */
+  body.theme-light {
+    --bg: #dbeafe;
+    --bg-2: #e8f2fb;
+    --land: #f8fafc;
+    --land-stroke: #94a3b8;
+    --accent: #2563eb;
+    --accent-2: #1d4ed8;
+    --text: #0f172a;
+    --muted: #475569;
+    --glass: rgba(255, 255, 255, .88);
+    --glass-border: rgba(148, 163, 184, .38);
+    --brand-text: #334155;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body {
@@ -45,7 +60,7 @@
     display: flex; align-items: center; justify-content: space-between; pointer-events: none; }
   .topbar > * { pointer-events: auto; }
   .brand { display: flex; align-items: center; gap: 7px; font-size: 11px; font-weight: 700;
-    letter-spacing: .16em; color: #9dc4e4; padding: 7px 11px; border-radius: 999px;
+    letter-spacing: .16em; color: var(--brand-text); padding: 7px 11px; border-radius: 999px;
     background: var(--glass); border: 1px solid var(--glass-border);
     -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
   .brand i { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 8px var(--accent); display: inline-block; }
@@ -176,6 +191,16 @@
     background: linear-gradient(180deg, #2e8fe6, #1c6fc4); color: #fff; font-family: var(--font); font-size: 16px; font-weight: 700; margin-top: 4px; }
   .sheet-note { font-size: 11px; color: var(--muted); text-align: center; margin-top: 10px; line-height: 1.5; }
 
+  /* 화면 모드 선택 (다크 / 라이트) */
+  .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 4px; border-radius: 16px;
+    background: rgba(6,18,30,.8); border: 1px solid rgba(160,205,245,.18); }
+  .seg-btn { appearance: none; height: 44px; border-radius: 12px; border: 1px solid transparent; background: transparent;
+    color: var(--muted); font-family: var(--font); font-size: 14px; font-weight: 700; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    transition: background .2s, color .2s, border-color .2s; }
+  .seg-btn:active { transform: scale(.97); }
+  .seg-btn[aria-pressed="true"] { background: rgba(46,143,230,.28); border-color: rgba(110,190,255,.6); color: #eaf5ff; }
+
   /* 자주 가는 노선 칩 (노선 바로 아래) */
   .fav-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
   .chip { appearance: none; border: 1px solid rgba(160,205,245,.2); background: rgba(46,143,230,.14); color: #b9dcff;
@@ -231,6 +256,55 @@
   body.capture .card.collapsed { padding: 12px 18px; }
   body.capture .card-meta { opacity: .55; }
   body.capture .collapse-btn { opacity: 0; pointer-events: none; }
+
+  /* ---------- 라이트 모드 전용 재정의 ---------- */
+  body.theme-light .vignette { background: radial-gradient(120% 85% at 50% 42%, rgba(255,255,255,0) 55%, rgba(100,116,139,.14) 100%); }
+  body.theme-light .brand i { box-shadow: none; }
+  body.theme-light .badge.live { color: #059669; border-color: rgba(5,150,105,.35); }
+  body.theme-light .badge.live i { background: #059669; box-shadow: none; }
+  body.theme-light .badge.live.gnd { color: #1d4ed8; border-color: rgba(37,99,235,.35); }
+  body.theme-light .badge.live.gnd i { background: #2563eb; box-shadow: none; }
+  body.theme-light .badge.sim { color: #1d4ed8; border-color: rgba(37,99,235,.35); }
+  body.theme-light .badge.sim i { background: #2563eb; box-shadow: none; }
+  body.theme-light .badge.wait { color: #b45309; border-color: rgba(180,83,9,.3); }
+  body.theme-light .card { background: linear-gradient(180deg, rgba(255,255,255,.92), rgba(248,250,252,.86));
+    border-color: rgba(148,163,184,.42); box-shadow: 0 18px 44px rgba(15,23,42,.14), inset 0 1px 0 rgba(255,255,255,.8); }
+  body.theme-light .collapse-btn { background: rgba(15,23,42,.06); color: #475569; }
+  body.theme-light .collapse-btn:active { background: rgba(15,23,42,.13); }
+  body.theme-light .compact-stat { color: #334155; }
+  body.theme-light .bar { background: rgba(148,163,184,.3); }
+  body.theme-light .bar i { background: linear-gradient(90deg, #2563eb, #60a5fa); box-shadow: none; }
+  body.theme-light .btn { box-shadow: 0 8px 22px rgba(15,23,42,.12); }
+  body.theme-light .btn.capture, body.theme-light .save-btn { background: linear-gradient(180deg, #3b82f6, #2563eb); border-color: rgba(37,99,235,.5); }
+  body.theme-light .btn.sim-on, body.theme-light .btn.follow-on { background: rgba(37,99,235,.12); border-color: rgba(37,99,235,.55); color: #1d4ed8; }
+  body.theme-light .switch { background: rgba(148,163,184,.4); }
+  body.theme-light .switch::after { background: #ffffff; }
+  body.theme-light .hint { color: #334155; background: rgba(255,255,255,.92); box-shadow: 0 6px 18px rgba(15,23,42,.1); }
+  body.theme-light .backdrop { background: rgba(15,23,42,.32); }
+  body.theme-light .sheet { background: #ffffff; border-color: rgba(148,163,184,.35); box-shadow: 0 -20px 60px rgba(15,23,42,.18); }
+  body.theme-light .sheet-handle { background: rgba(100,116,139,.32); }
+  body.theme-light .x-btn { background: rgba(15,23,42,.06); color: #475569; }
+  body.theme-light .input { border-color: rgba(148,163,184,.45); background: #ffffff; }
+  body.theme-light .input:focus { border-color: #2563eb; }
+  body.theme-light .input::placeholder { color: #94a3b8; }
+  body.theme-light .ap-btn { border-color: rgba(148,163,184,.45); background: #ffffff; }
+  body.theme-light .ap-btn:active { background: #e2e8f0; }
+  body.theme-light .swap-btn { border-color: rgba(37,99,235,.3); background: rgba(37,99,235,.1); color: #1d4ed8; }
+  body.theme-light .seg { background: #f1f5f9; border-color: rgba(148,163,184,.4); }
+  body.theme-light .seg-btn[aria-pressed="true"] { background: #2563eb; border-color: #2563eb; color: #ffffff; }
+  body.theme-light .chip { border-color: rgba(37,99,235,.28); background: rgba(37,99,235,.08); color: #1d4ed8; }
+  body.theme-light .chip:active { background: rgba(37,99,235,.18); }
+  body.theme-light .fav-chip { border-color: rgba(37,99,235,.28); background: rgba(37,99,235,.08); }
+  body.theme-light .fav-chip-apply { color: #1d4ed8; }
+  body.theme-light .fav-chip-apply:active { background: rgba(37,99,235,.18); }
+  body.theme-light .fav-chip-del { border-left-color: rgba(37,99,235,.2); }
+  body.theme-light .fav-chip-del:active { background: rgba(220,38,38,.12); color: #b91c1c; }
+  body.theme-light .toast { color: #0f172a; background: rgba(255,255,255,.96); border-color: rgba(37,99,235,.35); box-shadow: 0 8px 24px rgba(15,23,42,.18); }
+  body.theme-light .picker { background: #f8fafc; }
+  body.theme-light .picker-search input { border-color: rgba(148,163,184,.45); background: #ffffff; }
+  body.theme-light .ap-row:active, body.theme-light .ap-row.sel { background: rgba(37,99,235,.1); }
+  body.theme-light.capture .card { background: linear-gradient(180deg, rgba(255,255,255,.9), rgba(248,250,252,.82));
+    border-color: rgba(148,163,184,.38); box-shadow: 0 20px 60px rgba(15,23,42,.16); }
 
   @media (min-width: 520px) {
     .card-wrap { top: calc(env(safe-area-inset-top, 0px) + 66px); }
@@ -325,6 +399,13 @@
   <div class="field">
     <div class="field-label">날짜 / 메모 (선택)</div>
     <input class="input" id="inMemo" type="text" placeholder="예: 2026.12.22" maxlength="40" autocomplete="off">
+  </div>
+  <div class="field">
+    <div class="field-label">화면 모드</div>
+    <div class="seg" id="themeSeg" role="group" aria-label="화면 모드">
+      <button class="seg-btn" id="themeDark" type="button" data-theme="dark" aria-pressed="true">🌙 다크</button>
+      <button class="seg-btn" id="themeLight" type="button" data-theme="light" aria-pressed="false">☀️ 라이트</button>
+    </div>
   </div>
   <button class="save-btn" id="btnSave" type="button">저장</button>
   <div class="sheet-note">입력한 항공편은 이 기기에 저장되어 비행기 모드에서도 유지됩니다.</div>

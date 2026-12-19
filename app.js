@@ -168,6 +168,34 @@
   }
   loadUiState();
 
+  // 화면 모드 (다크 / 라이트) — 항공편 설정과 별도 키로 저장, 기본값 다크
+  var THEME_KEY = 'flightTracker.theme.v1';
+  var THEME_META = { dark: '#04101c', light: '#f1f5f9' };
+  var theme = 'dark';
+  function loadTheme() {
+    try { theme = localStorage.getItem(THEME_KEY) === 'light' ? 'light' : 'dark'; } catch (e) { theme = 'dark'; }
+  }
+  function saveTheme() {
+    try { localStorage.setItem(THEME_KEY, theme); } catch (e) { /* 저장소 막혀도 동작 */ }
+  }
+  function applyTheme() {
+    var light = theme === 'light';
+    document.body.classList.toggle('theme-light', light);
+    var m = document.querySelector('meta[name="theme-color"]');
+    if (m) m.setAttribute('content', light ? THEME_META.light : THEME_META.dark);
+    var sb = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
+    if (sb) sb.setAttribute('content', light ? 'default' : 'black-translucent');
+    var bd = $('themeDark'), bl = $('themeLight');
+    if (bd) bd.setAttribute('aria-pressed', light ? 'false' : 'true');
+    if (bl) bl.setAttribute('aria-pressed', light ? 'true' : 'false');
+  }
+  function setTheme(v) {
+    theme = v === 'light' ? 'light' : 'dark';
+    saveTheme();
+    applyTheme();
+  }
+  loadTheme();
+
   // 자주 가는 노선(즐겨찾기) — 항공편 설정과 별도 키로 저장
   var FAV_KEY = 'flightTracker.favorites.v1';
   var FAV_MAX = 12;
@@ -206,6 +234,55 @@
   var phaseSince = 0;
   var route = { from: null, to: null, pts: [], totalKm: 0 };
   var pickerFor = 'from';
+
+  /* ------------------------------------------------------------------ *
+   *  지도 색상 팔레트 (다크 / 라이트)
+   * ------------------------------------------------------------------ */
+  var PALETTES = {
+    dark: {
+      sea: ['#071a2d', '#051422', '#030c16'],
+      glow: ['rgba(36,86,128,.26)', 'rgba(10,30,50,0)'],
+      grid: 'rgba(120,175,220,.06)',
+      land: '#1b364d', landStroke: 'rgba(80,135,178,.72)',
+      green: 'rgba(108,132,90,.52)',
+      roadNt: 'rgba(234,179,8,.5)', roadJe: 'rgba(234,179,8,.72)', roadUr: 'rgba(234,179,8,.74)',
+      roadMvCasing: 'rgba(5,16,28,.5)', roadMv: 'rgba(234,179,8,.86)',
+      cityDot: 'rgba(185,212,235,.78)', cityHalo: 'rgba(4,15,27,.82)',
+      cityFillBig: 'rgba(205,224,242,.9)', cityFill: 'rgba(158,186,210,.8)',
+      placeDotBig: 'rgba(214,232,248,.94)', placeDotStroke: 'rgba(190,216,238,.88)',
+      placeHalo: 'rgba(4,15,27,.86)',
+      placeFill1: 'rgba(228,241,252,.96)', placeFill2: 'rgba(205,224,242,.92)', placeFill3: 'rgba(176,202,225,.86)',
+      townDotStroke: 'rgba(170,198,222,.8)', townHalo: 'rgba(4,15,27,.82)', townFill: 'rgba(158,186,210,.84)',
+      apDot: 'rgba(140,195,235,.62)', apHalo: 'rgba(4,15,27,.8)', apText: 'rgba(150,192,224,.82)',
+      selRing: 'rgba(62,166,255,.35)', selDot: '#6cc0ff', selHalo: 'rgba(4,15,27,.85)', selText: '#cfe8ff', selCity: 'rgba(185,214,238,.9)',
+      routeDash: 'rgba(130,195,250,.52)', routeDone: 'rgba(108,192,255,.9)', routeGlow: 'rgba(62,166,255,.8)',
+      planeOutline: '#ffffff', planeTop: '#5fb8ff', planeBottom: '#2a86e0', planeShadow: 'rgba(62,166,255,.9)',
+      dotPulse: '62,166,255', dotShadow: 'rgba(62,166,255,.95)', dotCone: ['rgba(86,176,255,.46)', 'rgba(86,176,255,0)'],
+      dotTop: '#7cc8ff', dotMid: '#3898f2', dotBottom: '#1a72d8'
+    },
+    light: {
+      sea: ['#dbeafe', '#dcebf7', '#e3eff9'],
+      glow: ['rgba(255,255,255,.4)', 'rgba(255,255,255,0)'],
+      grid: 'rgba(100,116,139,.16)',
+      land: '#f8fafc', landStroke: '#94a3b8',
+      green: 'rgba(187,247,208,.78)',
+      roadNt: 'rgba(245,158,11,.6)', roadJe: 'rgba(245,158,11,.78)', roadUr: 'rgba(245,158,11,.82)',
+      roadMvCasing: 'rgba(146,64,14,.28)', roadMv: '#f59e0b',
+      cityDot: '#64748b', cityHalo: '#ffffff',
+      cityFillBig: '#0f172a', cityFill: '#475569',
+      placeDotBig: '#0f172a', placeDotStroke: '#475569',
+      placeHalo: '#ffffff',
+      placeFill1: '#0f172a', placeFill2: '#1e293b', placeFill3: '#334155',
+      townDotStroke: '#64748b', townHalo: '#ffffff', townFill: '#475569',
+      apDot: '#64748b', apHalo: '#ffffff', apText: '#475569',
+      selRing: 'rgba(37,99,235,.35)', selDot: '#2563eb', selHalo: '#ffffff', selText: '#1d4ed8', selCity: '#334155',
+      routeDash: 'rgba(37,99,235,.55)', routeDone: '#1d4ed8', routeGlow: 'rgba(37,99,235,.45)',
+      planeOutline: '#ffffff', planeTop: '#3b82f6', planeBottom: '#1d4ed8', planeShadow: 'rgba(37,99,235,.55)',
+      dotPulse: '37,99,235', dotShadow: 'rgba(37,99,235,.55)', dotCone: ['rgba(37,99,235,.32)', 'rgba(37,99,235,0)'],
+      dotTop: '#60a5fa', dotMid: '#2563eb', dotBottom: '#1d4ed8'
+    }
+  };
+  function palette() { return theme === 'light' ? PALETTES.light : PALETTES.dark; }
 
   /* ------------------------------------------------------------------ *
    *  캔버스 · 지도
@@ -328,13 +405,14 @@
   var planePathCache = null;
   function drawPlane(size) {
     // 100 유닛 기준 기체(위쪽이 정면)
+    var PAL = palette();
     var s = size / 100;
     ctx.save();
     ctx.scale(s, s);
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
-    ctx.shadowColor = 'rgba(62,166,255,.9)';
-    ctx.shadowBlur = 17 / s;
+    ctx.shadowColor = PAL.planeShadow;
+    ctx.shadowBlur = (theme === 'light' ? 12 : 17) / s;
     var shapes = [
       [[-4, -46], [4, -46], [6.5, -12], [6.5, 40], [2.2, 47], [-2.2, 47], [-6.5, 40], [-6.5, -12]],
       [[-6, -8], [-46, 13], [-46, 20], [-6, 11]],
@@ -342,7 +420,7 @@
       [[-3.2, 33], [-21, 43], [-21, 46.5], [-2.8, 42]],
       [[3.2, 33], [21, 43], [21, 46.5], [2.8, 42]]
     ];
-    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 6.6;
+    ctx.strokeStyle = PAL.planeOutline; ctx.lineWidth = 6.6;
     shapes.forEach(function (sh) {
       ctx.beginPath();
       sh.forEach(function (p, i) { if (i === 0) ctx.moveTo(p[0], p[1]); else ctx.lineTo(p[0], p[1]); });
@@ -350,7 +428,7 @@
     });
     ctx.shadowBlur = 0;
     var g = ctx.createLinearGradient(0, -46, 0, 46);
-    g.addColorStop(0, '#5fb8ff'); g.addColorStop(1, '#2a86e0');
+    g.addColorStop(0, PAL.planeTop); g.addColorStop(1, PAL.planeBottom);
     ctx.fillStyle = g;
     shapes.forEach(function (sh) {
       ctx.beginPath();
@@ -364,13 +442,14 @@
 
   function drawGroundDot(now, hdg, size) {
     // iOS/나의 찾기 스타일 파란 점: 흰 테두리 + 은은한 파란 글로우 + 퍼지는 펄스 링 (+ 방향 콘)
+    var PAL = palette();
     var s = size / 32;
     if (hdg != null && isFinite(hdg)) {
       ctx.save();
       ctx.rotate(rad(hdg));
       var cone = ctx.createLinearGradient(0, 0, 0, -46 * s);
-      cone.addColorStop(0, 'rgba(86,176,255,.46)');
-      cone.addColorStop(1, 'rgba(86,176,255,0)');
+      cone.addColorStop(0, PAL.dotCone[0]);
+      cone.addColorStop(1, PAL.dotCone[1]);
       ctx.beginPath();
       ctx.moveTo(0, 0);
       ctx.arc(0, 0, 46 * s, -Math.PI / 2 - 0.46, -Math.PI / 2 + 0.46);
@@ -383,11 +462,11 @@
     ctx.save();
     ctx.beginPath();
     ctx.arc(0, 0, (11 + ph * 20) * s, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(62,166,255,' + (0.34 * (1 - ph)).toFixed(3) + ')';
+    ctx.fillStyle = 'rgba(' + PAL.dotPulse + ',' + (0.34 * (1 - ph)).toFixed(3) + ')';
     ctx.fill();
     ctx.restore();
     ctx.save();
-    ctx.shadowColor = 'rgba(62,166,255,.95)';
+    ctx.shadowColor = PAL.dotShadow;
     ctx.shadowBlur = 16 * s;
     ctx.beginPath();
     ctx.arc(0, 0, 10.5 * s, 0, Math.PI * 2);
@@ -396,9 +475,9 @@
     ctx.restore();
     ctx.save();
     var g = ctx.createRadialGradient(-2.6 * s, -3.2 * s, 1 * s, 0, 0, 8.2 * s);
-    g.addColorStop(0, '#7cc8ff');
-    g.addColorStop(0.55, '#3898f2');
-    g.addColorStop(1, '#1a72d8');
+    g.addColorStop(0, PAL.dotTop);
+    g.addColorStop(0.55, PAL.dotMid);
+    g.addColorStop(1, PAL.dotBottom);
     ctx.beginPath();
     ctx.arc(0, 0, 7.8 * s, 0, Math.PI * 2);
     ctx.fillStyle = g;
@@ -411,21 +490,22 @@
     var k = view.scale / 360; // 1도 경도 = k px
     var i, x, y;
     var groundPhase = updatePhase(now) === 'ground';
+    var PAL = palette();
 
     // 배경 (심해)
     var bg = ctx.createLinearGradient(0, 0, 0, H);
-    bg.addColorStop(0, '#071a2d'); bg.addColorStop(0.55, '#051422'); bg.addColorStop(1, '#030c16');
+    bg.addColorStop(0, PAL.sea[0]); bg.addColorStop(0.55, PAL.sea[1]); bg.addColorStop(1, PAL.sea[2]);
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
     var glow = ctx.createRadialGradient(W * 0.5, H * 0.45, 0, W * 0.5, H * 0.45, Math.max(W, H) * 0.75);
-    glow.addColorStop(0, 'rgba(36,86,128,.26)'); glow.addColorStop(1, 'rgba(10,30,50,0)');
+    glow.addColorStop(0, PAL.glow[0]); glow.addColorStop(1, PAL.glow[1]);
     ctx.fillStyle = glow; ctx.fillRect(0, 0, W, H);
 
     // 경위선
     var lonMin = invMercLon(view.cx - (W / 2) / view.scale), lonMax = invMercLon(view.cx + (W / 2) / view.scale);
     var latMax = invMercLat(view.cy - (H / 2) / view.scale), latMin = invMercLat(view.cy + (H / 2) / view.scale);
     var step = k > 220 ? 0.25 : k > 90 ? 0.5 : k > 30 ? 1 : k > 10 ? 2 : 5;
-    ctx.strokeStyle = 'rgba(120,175,220,.06)'; ctx.lineWidth = 1;
+    ctx.strokeStyle = PAL.grid; ctx.lineWidth = 1;
     ctx.beginPath();
     for (var lo = Math.ceil(lonMin / step) * step; lo <= lonMax; lo += step) {
       x = (mercX(lo) - view.cx) * view.scale + W / 2;
@@ -443,14 +523,14 @@
     ctx.save();
     ctx.setTransform(DPR * view.scale, 0, 0, DPR * view.scale,
       DPR * (W / 2 - view.cx * view.scale), DPR * (H / 2 - view.cy * view.scale));
-    ctx.fillStyle = '#1b364d';
+    ctx.fillStyle = PAL.land;
     for (i = 0; i < landPaths.length; i++) {
       var L = landPaths[i];
       if (L.maxx < x0 || L.minx > x1 || L.maxy < y0 || L.miny > y1) continue;
       ctx.fill(L.path);
     }
     ctx.lineJoin = 'round';
-    ctx.strokeStyle = 'rgba(80,135,178,.72)'; ctx.lineWidth = 1.1 / view.scale;
+    ctx.strokeStyle = PAL.landStroke; ctx.lineWidth = (theme === 'light' ? 1.25 : 1.1) / view.scale;
     for (i = 0; i < landPaths.length; i++) {
       var L2 = landPaths[i];
       if (L2.maxx < x0 || L2.minx > x1 || L2.maxy < y0 || L2.miny > y1) continue;
@@ -463,7 +543,7 @@
       ctx.save();
       ctx.setTransform(DPR * view.scale, 0, 0, DPR * view.scale,
         DPR * (W / 2 - view.cx * view.scale), DPR * (H / 2 - view.cy * view.scale));
-      ctx.fillStyle = 'rgba(108,132,90,.52)';
+      ctx.fillStyle = PAL.green;
       for (i = 0; i < greenPolys.length; i++) {
         var G = greenPolys[i];
         if (k < G.minK) continue;
@@ -482,7 +562,7 @@
       ctx.lineJoin = 'round'; ctx.lineCap = 'round';
       var lw = clamp(k * 0.0022 + 0.35, 0.55, 1.15);   // 일반국도
       if (k >= 26) {
-        ctx.lineWidth = lw / view.scale; ctx.strokeStyle = 'rgba(234,179,8,.5)';
+        ctx.lineWidth = lw / view.scale; ctx.strokeStyle = PAL.roadNt;
         for (i = 0; i < roadTiles.nt.length; i++) {
           var TN = roadTiles.nt[i];
           if (TN.maxx < x0 || TN.minx > x1 || TN.maxy < y0 || TN.miny > y1) continue;
@@ -490,13 +570,13 @@
         }
       }
       if (k >= 20) {
-        ctx.lineWidth = clamp(k * 0.0022 + 0.4, 0.7, 1.3) / view.scale; ctx.strokeStyle = 'rgba(234,179,8,.72)';
+        ctx.lineWidth = clamp(k * 0.0022 + 0.4, 0.7, 1.3) / view.scale; ctx.strokeStyle = PAL.roadJe;
         for (i = 0; i < roadTiles.je.length; i++) {
           var TJ = roadTiles.je[i];
           if (TJ.maxx < x0 || TJ.minx > x1 || TJ.maxy < y0 || TJ.miny > y1) continue;
           ctx.stroke(TJ.path);
         }
-        ctx.lineWidth = clamp(k * 0.0022 + 0.4, 0.75, 1.35) / view.scale; ctx.strokeStyle = 'rgba(234,179,8,.74)';
+        ctx.lineWidth = clamp(k * 0.0022 + 0.4, 0.75, 1.35) / view.scale; ctx.strokeStyle = PAL.roadUr;
         for (i = 0; i < roadTiles.ur.length; i++) {
           var TU = roadTiles.ur[i];
           if (TU.maxx < x0 || TU.minx > x1 || TU.maxy < y0 || TU.miny > y1) continue;
@@ -506,14 +586,14 @@
       // 고속도로: 어두운 테두리 위에 밝은 금색 본선
       var mLw = clamp(k * 0.0026 + 0.45, 0.8, 1.9);
       if (k >= 40) {
-        ctx.lineWidth = (mLw + 1.6) / view.scale; ctx.strokeStyle = 'rgba(5,16,28,.5)';
+        ctx.lineWidth = (mLw + 1.6) / view.scale; ctx.strokeStyle = PAL.roadMvCasing;
         for (i = 0; i < roadTiles.mv.length; i++) {
           var TM = roadTiles.mv[i];
           if (TM.maxx < x0 || TM.minx > x1 || TM.maxy < y0 || TM.miny > y1) continue;
           ctx.stroke(TM.path);
         }
       }
-      ctx.lineWidth = mLw / view.scale; ctx.strokeStyle = 'rgba(234,179,8,.86)';
+      ctx.lineWidth = mLw / view.scale; ctx.strokeStyle = PAL.roadMv;
       for (i = 0; i < roadTiles.mv.length; i++) {
         var TM2 = roadTiles.mv[i];
         if (TM2.maxx < x0 || TM2.minx > x1 || TM2.maxy < y0 || TM2.miny > y1) continue;
@@ -571,10 +651,10 @@
       boxes.push([p[0] + 5, p[1] - 8, p[0] + 13 + cw, p[1] + 8]);
       ctx.beginPath();
       ctx.arc(p[0], p[1], isBig ? 2.1 : 1.6, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(185,212,235,.78)'; ctx.fill();
-      ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(4,15,27,.82)';
+      ctx.fillStyle = PAL.cityDot; ctx.fill();
+      ctx.lineWidth = 3; ctx.strokeStyle = PAL.cityHalo;
       ctx.strokeText(c[2], p[0] + 6, p[1] - 0.5);
-      ctx.fillStyle = isBig ? 'rgba(205,224,242,.9)' : 'rgba(158,186,210,.8)';
+      ctx.fillStyle = isBig ? PAL.cityFillBig : PAL.cityFill;
       ctx.fillText(c[2], p[0] + 6, p[1] - 0.5);
     }
 
@@ -590,11 +670,11 @@
       if (!boxFree(sp[0] - 5, sp[1] - 8, pw + 19, 16)) continue;
       boxes.push([sp[0] - 5, sp[1] - 8, sp[0] + 14 + pw, sp[1] + 8]);
       ctx.beginPath(); ctx.arc(sp[0], sp[1], prk === 1 ? 2.8 : 2.1, 0, Math.PI * 2);
-      if (prk === 1) { ctx.fillStyle = 'rgba(214,232,248,.94)'; ctx.fill(); }
-      else { ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(190,216,238,.88)'; ctx.stroke(); }
-      ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(4,15,27,.86)';
+      if (prk === 1) { ctx.fillStyle = PAL.placeDotBig; ctx.fill(); }
+      else { ctx.lineWidth = 1.5; ctx.strokeStyle = PAL.placeDotStroke; ctx.stroke(); }
+      ctx.lineWidth = 3; ctx.strokeStyle = PAL.placeHalo;
       ctx.strokeText(pl[2], sp[0] + 6, sp[1] - 0.5);
-      ctx.fillStyle = prk === 1 ? 'rgba(228,241,252,.96)' : prk === 2 ? 'rgba(205,224,242,.92)' : 'rgba(176,202,225,.86)';
+      ctx.fillStyle = prk === 1 ? PAL.placeFill1 : prk === 2 ? PAL.placeFill2 : PAL.placeFill3;
       ctx.fillText(pl[2], sp[0] + 6, sp[1] - 0.5);
     }
 
@@ -610,10 +690,10 @@
         if (!boxFree(tp[0] - 4, tp[1] - 7, twW + 17, 14)) continue;
         boxes.push([tp[0] - 4, tp[1] - 7, tp[0] + 13 + twW, tp[1] + 7]);
         ctx.beginPath(); ctx.arc(tp[0], tp[1], 1.9, 0, Math.PI * 2);
-        ctx.lineWidth = 1.3; ctx.strokeStyle = 'rgba(170,198,222,.8)'; ctx.stroke();
-        ctx.lineWidth = 2.6; ctx.strokeStyle = 'rgba(4,15,27,.82)';
+        ctx.lineWidth = 1.3; ctx.strokeStyle = PAL.townDotStroke; ctx.stroke();
+        ctx.lineWidth = 2.6; ctx.strokeStyle = PAL.townHalo;
         ctx.strokeText(tw[2], tp[0] + 5, tp[1] - 0.5);
-        ctx.fillStyle = 'rgba(158,186,210,.84)';
+        ctx.fillStyle = PAL.townFill;
         ctx.fillText(tw[2], tp[0] + 5, tp[1] - 0.5);
       }
     }
@@ -627,12 +707,12 @@
       var sel = a.iata === from.iata || a.iata === to.iata;
       if (!sel) {
         ctx.beginPath(); ctx.arc(sp[0], sp[1], Math.max(2.2, Math.min(3.2, k * 0.06)), 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(140,195,235,.62)'; ctx.fill();
+        ctx.fillStyle = PAL.apDot; ctx.fill();
         if (k >= 22) {
           ctx.font = '600 9.5px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif';
-          ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(4,15,27,.8)';
+          ctx.lineWidth = 3; ctx.strokeStyle = PAL.apHalo;
           ctx.strokeText(a.iata, sp[0] + 6, sp[1] + 0.5);
-          ctx.fillStyle = 'rgba(150,192,224,.82)'; ctx.fillText(a.iata, sp[0] + 6, sp[1] + 0.5);
+          ctx.fillStyle = PAL.apText; ctx.fillText(a.iata, sp[0] + 6, sp[1] + 0.5);
         }
       }
     }
@@ -641,16 +721,16 @@
       var ss = toScreen(aa.lat, aa.lon);
       if (!inView(ss[0], ss[1], 40)) continue;
       ctx.beginPath(); ctx.arc(ss[0], ss[1], 13, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(62,166,255,.35)'; ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.strokeStyle = PAL.selRing; ctx.lineWidth = 1.5; ctx.stroke();
       ctx.beginPath(); ctx.arc(ss[0], ss[1], 4.2, 0, Math.PI * 2);
-      ctx.fillStyle = '#6cc0ff'; ctx.fill();
-      ctx.lineWidth = 3.5; ctx.strokeStyle = 'rgba(4,15,27,.85)';
+      ctx.fillStyle = PAL.selDot; ctx.fill();
+      ctx.lineWidth = 3.5; ctx.strokeStyle = PAL.selHalo;
       ctx.font = '800 14px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif';
       ctx.strokeText(aa.iata, ss[0] + 10, ss[1] - 5);
-      ctx.fillStyle = '#cfe8ff'; ctx.fillText(aa.iata, ss[0] + 10, ss[1] - 5);
+      ctx.fillStyle = PAL.selText; ctx.fillText(aa.iata, ss[0] + 10, ss[1] - 5);
       ctx.font = '600 11px -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic",sans-serif';
       ctx.strokeText(aa.city, ss[0] + 10, ss[1] + 10);
-      ctx.fillStyle = 'rgba(185,214,238,.9)'; ctx.fillText(aa.city, ss[0] + 10, ss[1] + 10);
+      ctx.fillStyle = PAL.selCity; ctx.fillText(aa.city, ss[0] + 10, ss[1] + 10);
     }
 
     // 항로 (대권) 점선
@@ -663,7 +743,7 @@
       }
       ctx.setLineDash([k > 45 ? 7 : 5, k > 45 ? 8 : 6]);
       ctx.lineCap = 'round';
-      ctx.lineWidth = 1.8; ctx.strokeStyle = 'rgba(130,195,250,.52)';
+      ctx.lineWidth = 1.8; ctx.strokeStyle = PAL.routeDash;
       ctx.stroke();
 
       // 진행한 구간 강조
@@ -677,8 +757,8 @@
           var q = toScreen(route.pts[i].lat, route.pts[i].lon);
           if (i === 0) ctx.moveTo(q[0], q[1]); else ctx.lineTo(q[0], q[1]);
         }
-        ctx.lineWidth = 2.6; ctx.strokeStyle = 'rgba(108,192,255,.9)';
-        ctx.shadowColor = 'rgba(62,166,255,.8)'; ctx.shadowBlur = 10;
+        ctx.lineWidth = 2.6; ctx.strokeStyle = PAL.routeDone;
+        ctx.shadowColor = PAL.routeGlow; ctx.shadowBlur = 10;
         ctx.stroke();
       }
       ctx.restore();
@@ -1205,6 +1285,8 @@
   $('btnSettings').addEventListener('click', openSheet);
   $('sheetClose').addEventListener('click', closeSheet);
   $('backdrop').addEventListener('click', closeSheet);
+  $('themeDark').addEventListener('click', function () { setTheme('dark'); });
+  $('themeLight').addEventListener('click', function () { setTheme('light'); });
   $('btnSave').addEventListener('click', function () {
     // 입력칸 값을 설정에 반영해 저장하고, 같은 노선을 자주 가는 노선에 자동 등록
     settings.flight = String($('inFlight').value || '').trim().toUpperCase().replace(/\s+/g, '');
@@ -1267,6 +1349,7 @@
   buildRoute();
   updateHeader();
   applyCollapse();
+  applyTheme();
   fitRoute();
   updateBadge();
   startGps();
@@ -1313,10 +1396,15 @@
     enterCapture: enterCapture,
     exitCapture: exitCapture,
     openSettings: openSheet,
+    setTheme: function (v) { setTheme(v); },
+    theme: function () { return theme; },
     favorites: function () { return favorites.map(favLabel); },
     state: function () {
       return {
         settings: settings, favorites: favorites.map(favLabel), favCount: favorites.length,
+        theme: theme, themeLight: document.body.classList.contains('theme-light'),
+        themeColorMeta: (document.querySelector('meta[name="theme-color"]') || {}).content || '',
+        themeButtons: { dark: $('themeDark').getAttribute('aria-pressed'), light: $('themeLight').getAttribute('aria-pressed') },
         toastText: $('toast').textContent, toastShown: $('toast').classList.contains('show'), simOn: sim.on, simT: sim.t, capture: capture, follow: follow, collapsed: collapsed,
         compactText: $('compactStat').textContent, compactFlight: $('compactFlight').textContent, compactRoute: $('compactRoute').textContent,
         cardHeight: Math.round($('card').getBoundingClientRect().height),
