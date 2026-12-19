@@ -1,5 +1,6 @@
 /* Flight Tracker — offline-first service worker.
-   모든 자원을 설치 시 사전 캐시하고, 네트워크가 없어도 캐시만으로 동작한다. */
+   모든 자원을 설치 시 사전 캐시하고, 네트워크가 없어도 캐시만으로 동작한다.
+   v4: 도로·녹지·지명이 들어간 mapdata.js(586KB)를 포함해 전체 자산을 새 캐시에 저장. */
 const CACHE = 'flight-tracker-v4';
 const ASSETS = [
   './',
