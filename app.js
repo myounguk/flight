@@ -168,6 +168,27 @@
   }
   loadUiState();
 
+  // 자주 가는 노선(즐겨찾기) — 항공편 설정과 별도 키로 저장
+  var FAV_KEY = 'flightTracker.favorites.v1';
+  var FAV_MAX = 12;
+  var favorites = [];
+  function loadFavorites() {
+    try {
+      var raw = JSON.parse(localStorage.getItem(FAV_KEY) || '[]');
+      if (!Array.isArray(raw)) raw = [];
+      favorites = raw.filter(function (f) {
+        return f && AP_BY_CODE[f.from] && AP_BY_CODE[f.to] && f.from !== f.to;
+      }).map(function (f) {
+        return { flight: String(f.flight || '').toUpperCase().replace(/\s+/g, ''), from: f.from, to: f.to, ts: Number(f.ts) || 0 };
+      });
+    } catch (e) { favorites = []; }
+  }
+  function saveFavorites() {
+    try { localStorage.setItem(FAV_KEY, JSON.stringify(favorites)); } catch (e) { /* 저장소 막혀도 동작 */ }
+  }
+  loadFavorites();
+  var favSaveTimer = 0, toastTimer = 0;
+
   var view = { cx: 0, cy: 0, scale: 360 * 48 };
   var MIN_SCALE = 360 * 4.2, MAX_SCALE = 360 * 900, FOLLOW_K = 62; // FOLLOW_K: 1도 = 62px
   var follow = true;
@@ -936,12 +957,86 @@
   /* ------------------------------------------------------------------ *
    *  설정 시트 · 공항 선택
    * ------------------------------------------------------------------ */
+  /* ---- 자주 가는 노선 (즐겨찾기) ---- */
+  function favLabel(f) { return (f.flight || '노선만') + ' · ' + f.from + ' → ' + f.to; }
+  function favKey(f) { return f.flight + '|' + f.from + '|' + f.to; }
+  function showToast(msg) {
+    var t = $('toast'); if (!t) return;
+    t.textContent = msg; t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.classList.remove('show'); }, 1800);
+  }
+  function renderFavorites() {
+    var list = $('favList'); if (!list) return;
+    list.innerHTML = '';
+    if (!favorites.length) {
+      var e = document.createElement('div'); e.className = 'fav-empty';
+      e.textContent = '저장된 노선이 없어요. 위 ⭐ 버튼으로 현재 노선을 저장해 보세요.';
+      list.appendChild(e);
+      return;
+    }
+    favorites.forEach(function (fav, idx) {
+      var label = favLabel(fav);
+      var row = document.createElement('div'); row.className = 'fav-item';
+      var apply = document.createElement('button'); apply.type = 'button'; apply.className = 'fav-apply';
+      apply.setAttribute('aria-label', label + ' 불러오기');
+      var star = document.createElement('span'); star.className = 'fav-star'; star.setAttribute('aria-hidden', 'true'); star.textContent = '⭐';
+      var txt = document.createElement('span'); txt.className = 'fav-text'; txt.textContent = label;
+      apply.appendChild(star); apply.appendChild(txt);
+      apply.addEventListener('click', function () { applyFavorite(idx); });
+      var del = document.createElement('button'); del.type = 'button'; del.className = 'fav-del';
+      del.setAttribute('aria-label', label + ' 삭제'); del.title = '삭제'; del.textContent = '×';
+      del.addEventListener('click', function (ev) { ev.stopPropagation(); removeFavorite(idx); });
+      row.appendChild(apply); row.appendChild(del); list.appendChild(row);
+    });
+  }
+  function saveCurrentFavorite() {
+    // 현재 입력칸에 적힌 편명을 우선 사용 (아직 input 이벤트가 없었더라도 반영)
+    var flight = String($('inFlight').value || '').trim().toUpperCase().replace(/\s+/g, '');
+    if (flight !== settings.flight) { settings.flight = flight; saveSettings(); updateHeader(); }
+    var fav = { flight: flight, from: settings.from, to: settings.to, ts: Date.now() };
+    var b = $('btnFavSave');
+    if (fav.from === fav.to) { showToast('출발·도착 공항이 같아 저장할 수 없어요'); return; }
+    var key = favKey(fav);
+    var before = favorites.length;
+    favorites = favorites.filter(function (f) { return favKey(f) !== key; });
+    var existed = favorites.length !== before;
+    favorites.unshift(fav);
+    if (favorites.length > FAV_MAX) favorites.length = FAV_MAX;
+    saveFavorites();
+    renderFavorites();
+    if (b) {
+      b.classList.add('saved');
+      b.textContent = existed ? '⭐ 이미 저장된 노선이에요' : '⭐ 저장됨 · ' + favLabel(fav);
+      clearTimeout(favSaveTimer);
+      favSaveTimer = setTimeout(function () { b.classList.remove('saved'); b.textContent = '⭐ 현재 노선 저장'; }, 1800);
+    }
+  }
+  function applyFavorite(idx) {
+    var fav = favorites[idx]; if (!fav) return;
+    settings.flight = fav.flight || '';
+    settings.from = fav.from; settings.to = fav.to;
+    saveSettings();
+    renderSettings();
+    onRouteChange();
+    closeSheet();
+    showToast(favLabel(fav) + ' 적용');
+  }
+  function removeFavorite(idx) {
+    var fav = favorites[idx]; if (!fav) return;
+    favorites.splice(idx, 1);
+    saveFavorites();
+    renderFavorites();
+    showToast(favLabel(fav) + ' 삭제됨');
+  }
+
   function renderSettings() {
     var f = fromAp(), t = toAp();
     $('inFlight').value = settings.flight;
     $('inMemo').value = settings.memo;
     $('fromIata').textContent = f.iata; $('fromName').textContent = f.name;
     $('toIata').textContent = t.iata; $('toName').textContent = t.name;
+    renderFavorites();
   }
   function openSheet() { renderSettings(); $('sheet').classList.add('show'); $('backdrop').classList.add('show'); }
   function closeSheet() { $('sheet').classList.remove('show'); $('backdrop').classList.remove('show'); $('inFlight').blur(); $('inMemo').blur(); }
@@ -1137,6 +1232,7 @@
   });
   $('pickerClose').addEventListener('click', closePicker);
   $('pickerSearch').addEventListener('input', renderPicker);
+  $('btnFavSave').addEventListener('click', saveCurrentFavorite);
 
   window.addEventListener('resize', function () { resize(); if (!follow) fitRoute(); });
 
@@ -1219,9 +1315,11 @@
     enterCapture: enterCapture,
     exitCapture: exitCapture,
     openSettings: openSheet,
+    favorites: function () { return favorites.map(favLabel); },
     state: function () {
       return {
-        settings: settings, simOn: sim.on, simT: sim.t, capture: capture, follow: follow, collapsed: collapsed,
+        settings: settings, favorites: favorites.map(favLabel), favCount: favorites.length,
+        toastText: $('toast').textContent, toastShown: $('toast').classList.contains('show'), simOn: sim.on, simT: sim.t, capture: capture, follow: follow, collapsed: collapsed,
         compactText: $('compactStat').textContent, compactFlight: $('compactFlight').textContent, compactRoute: $('compactRoute').textContent,
         cardHeight: Math.round($('card').getBoundingClientRect().height),
         view: { cx: view.cx, cy: view.cy, scale: view.scale },

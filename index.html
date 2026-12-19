@@ -180,6 +180,33 @@
     background: linear-gradient(180deg, #2e8fe6, #1c6fc4); color: #fff; font-family: var(--font); font-size: 16px; font-weight: 700; margin-top: 4px; }
   .sheet-note { font-size: 11px; color: var(--muted); text-align: center; margin-top: 10px; line-height: 1.5; }
 
+  /* 자주 가는 노선 (즐겨찾기) */
+  .fav-field { margin-top: 16px; padding-top: 14px; border-top: 1px solid rgba(160,205,245,.12); }
+  .fav-save-btn { appearance: none; width: 100%; height: 46px; border-radius: 14px; border: 1px dashed rgba(255,214,102,.5);
+    background: rgba(255,214,102,.10); color: #ffe08a; font-family: var(--font); font-size: 14px; font-weight: 700;
+    cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 10px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: background .2s, transform .12s, border-color .2s; }
+  .fav-save-btn:active { background: rgba(255,214,102,.2); transform: scale(.98); }
+  .fav-save-btn.saved { border-style: solid; border-color: rgba(255,214,102,.75); background: rgba(255,214,102,.22); }
+  .fav-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+  .fav-empty { font-size: 12px; color: var(--muted); text-align: center; padding: 6px 4px 2px; line-height: 1.5; }
+  .fav-item { display: flex; align-items: stretch; gap: 6px; }
+  .fav-apply { appearance: none; flex: 1; min-width: 0; min-height: 44px; border-radius: 13px; border: 1px solid rgba(160,205,245,.18);
+    background: rgba(6,18,30,.8); color: var(--text); font-family: var(--font); font-size: 14px; font-weight: 700;
+    text-align: left; padding: 0 12px; cursor: pointer; display: flex; align-items: center; gap: 7px; }
+  .fav-apply:active { background: rgba(46,143,230,.2); }
+  .fav-apply .fav-star { flex: none; font-size: 12px; }
+  .fav-apply .fav-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; letter-spacing: .01em; }
+  .fav-del { appearance: none; flex: none; width: 44px; border-radius: 13px; border: 1px solid rgba(160,205,245,.14);
+    background: rgba(150,190,225,.08); color: var(--muted); font-family: var(--font); font-size: 17px; line-height: 1; cursor: pointer; }
+  .fav-del:active { background: rgba(255,120,120,.24); color: #ffb3b3; }
+  .toast { position: fixed; z-index: 30; left: 50%; transform: translateX(-50%) translateY(8px);
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 112px); max-width: calc(100% - 40px);
+    font-size: 12px; font-weight: 600; color: #fff; background: rgba(20,44,68,.94); border: 1px solid rgba(110,190,255,.45);
+    padding: 9px 14px; border-radius: 999px; opacity: 0; transition: opacity .25s, transform .25s; pointer-events: none;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 8px 24px rgba(0,0,0,.35); }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
   /* Airport picker */
   .picker { position: fixed; z-index: 45; inset: 0; background: #081726; display: flex; flex-direction: column;
     transform: translateY(100%); transition: transform .28s cubic-bezier(.2,.8,.25,1); }
@@ -204,6 +231,7 @@
   body.capture .topbar,
   body.capture .controls,
   body.capture .hint,
+  body.capture .toast,
   body.capture .vignette { display: none !important; }
   body.capture .card-wrap { top: calc(env(safe-area-inset-top, 0px) + 64px); left: 16px; right: 16px; }
   body.capture .card { background: linear-gradient(180deg, rgba(10,26,42,.72), rgba(5,16,28,.60));
@@ -269,6 +297,7 @@
 </div>
 
 <div class="hint" id="hint"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <nav class="controls" id="controls">
   <button class="btn grow" id="btnSim" type="button" aria-pressed="false">
@@ -307,6 +336,11 @@
     <input class="input" id="inMemo" type="text" placeholder="예: 2026.12.22" maxlength="40" autocomplete="off">
   </div>
   <button class="save-btn" id="btnSave" type="button">저장</button>
+  <div class="field fav-field" id="favField">
+    <div class="field-label">자주 가는 노선</div>
+    <button class="fav-save-btn" id="btnFavSave" type="button">⭐ 현재 노선 저장</button>
+    <div class="fav-list" id="favList"></div>
+  </div>
   <div class="sheet-note">입력한 항공편은 이 기기에 저장되어 비행기 모드에서도 유지됩니다.</div>
 </section>
 
