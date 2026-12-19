@@ -92,9 +92,9 @@
     margin-top: 0; max-height: 0; opacity: 0; overflow: hidden;
     transition: max-height .32s cubic-bezier(.2,.8,.25,1), margin-top .32s cubic-bezier(.2,.8,.25,1), opacity .22s ease; }
   .card.collapsed .compact-row { margin-top: 7px; max-height: 34px; opacity: 1; }
-  .compact-left { display: flex; align-items: baseline; gap: 7px; min-width: 0; }
-  .compact-flight { font-size: 16.5px; font-weight: 800; letter-spacing: .01em; line-height: 1.2; white-space: nowrap; }
-  .compact-route { font-size: 12.5px; font-weight: 700; letter-spacing: .07em; color: var(--accent-2); line-height: 1.2; white-space: nowrap; }
+  .compact-left { display: flex; align-items: baseline; gap: 7px; min-width: 0; overflow: hidden; }
+  .compact-flight { flex: none; font-size: 16.5px; font-weight: 800; letter-spacing: .01em; line-height: 1.2; white-space: nowrap; }
+  .compact-route { flex: none; font-size: 12.5px; font-weight: 700; letter-spacing: .07em; color: var(--accent-2); line-height: 1.2; white-space: nowrap; }
   .compact-route span { color: var(--muted); margin: 0 2px; font-weight: 500; }
   .compact-stat { font-size: 12.5px; font-weight: 600; color: #bad7ee; letter-spacing: .01em; line-height: 1.2;
     font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }

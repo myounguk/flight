@@ -481,6 +481,7 @@
     btn.setAttribute('aria-label', collapsed ? '항공편 정보 펼치기' : '항공편 정보 접기');
     btn.title = collapsed ? '펼치기' : '접기';
     $('compactRow').setAttribute('aria-hidden', collapsed ? 'false' : 'true');
+    $('cardBody').setAttribute('aria-hidden', collapsed ? 'true' : 'false');
     updateCompact();
   }
   function setCollapsed(v) {
