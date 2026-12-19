@@ -181,15 +181,15 @@
   .chip { appearance: none; border: 1px solid rgba(160,205,245,.2); background: rgba(46,143,230,.14); color: #b9dcff;
     font-family: var(--font); font-size: 12.5px; font-weight: 600; padding: 8px 12px; border-radius: 999px; cursor: pointer; }
   .chip:active { background: rgba(46,143,230,.3); }
-  .fav-chip { display: inline-flex; align-items: stretch; max-width: 100%; border: 1px solid rgba(160,205,245,.22);
+  .fav-chip { display: inline-flex; align-items: stretch; max-width: 100%; min-width: 0; border: 1px solid rgba(160,205,245,.22);
     border-radius: 999px; overflow: hidden; background: rgba(46,143,230,.14); }
-  .fav-chip-apply { appearance: none; border: none; background: transparent; color: #b9dcff;
-    font-family: var(--font); font-size: 12.5px; font-weight: 700; min-height: 36px; padding: 0 10px 0 13px;
+  .fav-chip-apply { appearance: none; border: none; background: transparent; color: #b9dcff; min-width: 0;
+    font-family: var(--font); font-size: 12px; font-weight: 700; min-height: 34px; padding: 0 8px 0 11px;
     cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: .01em; }
   .fav-chip-apply:active { background: rgba(46,143,230,.28); }
   .fav-chip-del { appearance: none; flex: none; border: none; border-left: 1px solid rgba(160,205,245,.16);
-    background: transparent; color: var(--muted); font-family: var(--font); font-size: 15px; line-height: 1;
-    min-width: 30px; padding: 0 9px; cursor: pointer; }
+    background: transparent; color: var(--muted); font-family: var(--font); font-size: 14px; line-height: 1;
+    min-width: 26px; padding: 0 7px; cursor: pointer; }
   .fav-chip-del:active { background: rgba(255,120,120,.24); color: #ffb3b3; }
   .fav-hint { font-size: 11px; color: var(--muted); margin-top: 7px; line-height: 1.45; }
   .toast { position: fixed; z-index: 30; left: 50%; transform: translateX(-50%) translateY(8px);
