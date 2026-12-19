@@ -450,6 +450,28 @@
     // ---- 지명 라벨 (겹침 방지: 이미 그린 라벨의 바운딩 박스와 비교) ----
     ctx.textBaseline = 'middle';
     var boxes = [];
+    // 공항 마커·코드 라벨 자리를 먼저 선점해, 지명이 공항 이름을 가리지 않게 한다.
+    var fromA = fromAp(), toA = toAp();
+    for (i = 0; i < 2; i++) {
+      var apS = i === 0 ? fromA : toA;
+      var apP = toScreen(apS.lat, apS.lon);
+      if (!inView(apP[0], apP[1], 40)) continue;
+      ctx.font = '800 14px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif';
+      var aw1 = ctx.measureText(apS.iata).width;
+      ctx.font = '600 11px ' + '-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic",sans-serif';
+      var aw2 = ctx.measureText(apS.city).width;
+      boxes.push([apP[0] - 14, apP[1] - 15, apP[0] + 14 + Math.max(aw1, aw2), apP[1] + 19]);
+    }
+    if (k >= 22) {
+      ctx.font = '600 9.5px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif';
+      for (i = 0; i < AIRPORTS.length; i++) {
+        var apX = AIRPORTS[i];
+        if (apX.iata === fromA.iata || apX.iata === toA.iata) continue;
+        var apXP = toScreen(apX.lat, apX.lon);
+        if (!inView(apXP[0], apXP[1], 20)) continue;
+        boxes.push([apXP[0] - 3, apXP[1] - 6, apXP[0] + 9 + ctx.measureText(apX.iata).width, apXP[1] + 7]);
+      }
+    }
     function boxFree(bx, by, bw, bh) {
       for (var q = 0; q < boxes.length; q++) {
         var b = boxes[q];
