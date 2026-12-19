@@ -46,18 +46,10 @@
   AIRPORTS.forEach(function (a) { AP_BY_CODE[a.iata] = a; });
 
   // [lon, lat, 이름, 등급(1=대도시, 2=중도시, 3=소도시)]
+  // 대한민국 시·군·읍·면 지명은 mapdata.js(FLIGHT_MAP.cities / towns)에서 불러온다.
   var CITIES = [
-    [126.978, 37.5665, '서울', 1], [126.7052, 37.4563, '인천', 2], [127.0286, 37.2636, '수원', 3],
-    [127.73, 37.8813, '춘천', 3], [128.8761, 37.7519, '강릉', 3], [127.489, 36.6424, '청주', 2],
-    [127.3845, 36.3504, '대전', 2], [127.148, 35.8242, '전주', 3], [126.8526, 35.1595, '광주', 1],
-    [126.3922, 34.8118, '목포', 2], [127.6622, 34.7604, '여수', 3], [127.4872, 34.9506, '순천', 3],
-    [128.6014, 35.8714, '대구', 1], [129.3435, 36.019, '포항', 3], [129.3114, 35.5384, '울산', 2],
-    [129.0756, 35.1796, '부산', 1], [128.6811, 35.2281, '창원', 3], [126.5312, 33.4996, '제주', 1],
-    [126.5601, 33.2541, '서귀포', 3], [126.616, 35.9038, '군산', 3], [127.9603, 37.4381, '원주', 3],
-    [128.669, 38.0611, '양양', 3], [126.3828, 34.9914, '무안', 3],
     [125.7625, 39.0392, '평양', 1], [127.4414, 39.1525, '원산', 3], [127.5364, 39.9183, '함흥', 3],
     [129.7754, 41.7956, '청진', 3], [124.4052, 40.1006, '신의주', 3], [126.5546, 37.9709, '개성', 3],
-    [130.877, 37.53, '울릉도', 3],
     [130.4017, 33.5904, '후쿠오카', 1], [130.2988, 33.2494, '사가', 3], [129.8777, 32.7503, '나가사키', 2],
     [130.7079, 32.8031, '구마모토', 2], [130.5571, 31.5966, '가고시마', 2], [131.6126, 33.2382, '오이타', 3],
     [131.4202, 31.9077, '미야자키', 3], [132.7657, 33.8392, '마쓰야마', 3], [132.4553, 34.3853, '히로시마', 2],
@@ -82,7 +74,29 @@
   ];
 
   var LAND = window.FLIGHT_LAND || [];
+  var MAP = window.FLIGHT_MAP || {};
+  var ROAD_ENC = MAP.roads || {};
+  var GREEN_RAW = MAP.green || [];
+  var PLACES = MAP.cities || [];
+  var TOWNS = MAP.towns || [];
   var $ = function (id) { return document.getElementById(id); };
+
+  // mapdata.js 경량 폴리라인 디코더 (base64 알파벳 varint, 델타 좌표)
+  var B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+  var B64LUT = (function () { var a = new Int8Array(128); for (var i = 0; i < 128; i++) a[i] = -1; for (i = 0; i < 64; i++) a[B64.charCodeAt(i)] = i; return a; })();
+  function decodeLine(str, prec) {
+    var out = [], i = 0, n = str.length, lon = 0, lat = 0, inv = 1 / Math.pow(10, prec || 4);
+    while (i < n) {
+      var b, shift = 0, res = 0;
+      do { b = B64LUT[str.charCodeAt(i++)]; res |= (b & 0x1f) << shift; shift += 5; } while (b >= 0x20);
+      lon += (res & 1) ? ~(res >> 1) : (res >> 1);
+      shift = 0; res = 0;
+      do { b = B64LUT[str.charCodeAt(i++)]; res |= (b & 0x1f) << shift; shift += 5; } while (b >= 0x20);
+      lat += (res & 1) ? ~(res >> 1) : (res >> 1);
+      out.push(lon * inv, lat * inv);
+    }
+    return out;
+  }
 
   /* ------------------------------------------------------------------ *
    *  투영 (Web Mercator) · 지오데식 유틸
@@ -190,6 +204,56 @@
       }
       p.closePath();
       landPaths.push({ path: p, minx: minx, maxx: maxx, miny: miny, maxy: maxy });
+    }
+  })();
+
+  // 도로망: 체인별 Path2D를 만든 뒤 월드 타일(1/512)로 묶어 그려, 뷰포트 밖은 통째로 건너뛴다.
+  var TILE = 1 / 512;
+  function buildRoadTiles(encList) {
+    var tiles = {}, list = [];
+    for (var i = 0; i < encList.length; i++) {
+      var flat = decodeLine(encList[i], 4);
+      if (flat.length < 4) continue;
+      var p = new Path2D(), minx = 2, maxx = -1, miny = 2, maxy = -1;
+      for (var j = 0; j < flat.length; j += 2) {
+        var x = mercX(flat[j]), y = mercY(flat[j + 1]);
+        if (x < minx) minx = x; if (x > maxx) maxx = x; if (y < miny) miny = y; if (y > maxy) maxy = y;
+        if (j === 0) p.moveTo(x, y); else p.lineTo(x, y);
+      }
+      var key = Math.floor((minx + maxx) / 2 / TILE) + ':' + Math.floor((miny + maxy) / 2 / TILE);
+      var t = tiles[key];
+      if (!t) { t = tiles[key] = { path: new Path2D(), minx: 2, maxx: -1, miny: 2, maxy: -1, chains: 0 }; list.push(t); }
+      t.path.addPath(p); t.chains++;
+      if (minx < t.minx) t.minx = minx; if (maxx > t.maxx) t.maxx = maxx;
+      if (miny < t.miny) t.miny = miny; if (maxy > t.maxy) t.maxy = maxy;
+    }
+    return list;
+  }
+  var roadTiles = {
+    mv: buildRoadTiles(ROAD_ENC.mv || []),   // 고속도로
+    ur: buildRoadTiles(ROAD_ENC.ur || []),   // 도시고속도로
+    nt: buildRoadTiles(ROAD_ENC.nt || []),   // 일반국도
+    je: buildRoadTiles(ROAD_ENC.je || [])    // 제주 간선(일주도로·평화로·1100로 등)
+  };
+  var roadChainCount = { mv: (ROAD_ENC.mv || []).length, ur: (ROAD_ENC.ur || []).length, nt: (ROAD_ENC.nt || []).length, je: (ROAD_ENC.je || []).length };
+
+  // 녹지(산림·공원) 폴리곤: 링 여러 개를 evenodd 로 채운다.
+  var greenPolys = [];
+  (function buildGreen() {
+    for (var i = 0; i < GREEN_RAW.length; i++) {
+      var g = GREEN_RAW[i]; if (!g || g.length < 2) continue;
+      var p = new Path2D(), minx = 2, maxx = -1, miny = 2, maxy = -1;
+      for (var r = 1; r < g.length; r++) {
+        var flat = decodeLine(g[r], 3);
+        for (var j = 0; j < flat.length; j += 2) {
+          var x = mercX(flat[j]), y = mercY(flat[j + 1]);
+          if (x < minx) minx = x; if (x > maxx) maxx = x; if (y < miny) miny = y; if (y > maxy) maxy = y;
+          if (j === 0) p.moveTo(x, y); else p.lineTo(x, y);
+        }
+        p.closePath();
+      }
+      if (maxx < minx) continue;
+      greenPolys.push({ path: p, minK: g[0] || 60, minx: minx, maxx: maxx, miny: miny, maxy: maxy });
     }
   })();
 
@@ -319,8 +383,83 @@
     }
     ctx.restore();
 
-    // 도시 라벨
+    // 녹지(산림·공원) — 확대할수록 큰 산지부터 차례로 나타난다.
+    if (k >= 10 && greenPolys.length) {
+      ctx.save();
+      ctx.setTransform(DPR * view.scale, 0, 0, DPR * view.scale,
+        DPR * (W / 2 - view.cx * view.scale), DPR * (H / 2 - view.cy * view.scale));
+      ctx.fillStyle = 'rgba(108,132,90,.52)';
+      for (i = 0; i < greenPolys.length; i++) {
+        var G = greenPolys[i];
+        if (k < G.minK) continue;
+        if (G.maxx < x0 || G.minx > x1 || G.maxy < y0 || G.miny > y1) continue;
+        ctx.fill(G.path, 'evenodd');
+      }
+      ctx.restore();
+    }
+
+    // 도로망 (금색): 국도 → 도시고속 → 고속도로 → 제주 간선 순으로 겹쳐 그린다.
+    var roadsOn = k >= 9;
+    if (roadsOn) {
+      ctx.save();
+      ctx.setTransform(DPR * view.scale, 0, 0, DPR * view.scale,
+        DPR * (W / 2 - view.cx * view.scale), DPR * (H / 2 - view.cy * view.scale));
+      ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+      var lw = clamp(k * 0.0022 + 0.35, 0.55, 1.15);   // 일반국도
+      if (k >= 26) {
+        ctx.lineWidth = lw / view.scale; ctx.strokeStyle = 'rgba(234,179,8,.5)';
+        for (i = 0; i < roadTiles.nt.length; i++) {
+          var TN = roadTiles.nt[i];
+          if (TN.maxx < x0 || TN.minx > x1 || TN.maxy < y0 || TN.miny > y1) continue;
+          ctx.stroke(TN.path);
+        }
+      }
+      if (k >= 20) {
+        ctx.lineWidth = clamp(k * 0.0022 + 0.4, 0.7, 1.3) / view.scale; ctx.strokeStyle = 'rgba(234,179,8,.72)';
+        for (i = 0; i < roadTiles.je.length; i++) {
+          var TJ = roadTiles.je[i];
+          if (TJ.maxx < x0 || TJ.minx > x1 || TJ.maxy < y0 || TJ.miny > y1) continue;
+          ctx.stroke(TJ.path);
+        }
+        ctx.lineWidth = clamp(k * 0.0022 + 0.4, 0.75, 1.35) / view.scale; ctx.strokeStyle = 'rgba(234,179,8,.74)';
+        for (i = 0; i < roadTiles.ur.length; i++) {
+          var TU = roadTiles.ur[i];
+          if (TU.maxx < x0 || TU.minx > x1 || TU.maxy < y0 || TU.miny > y1) continue;
+          ctx.stroke(TU.path);
+        }
+      }
+      // 고속도로: 어두운 테두리 위에 밝은 금색 본선
+      var mLw = clamp(k * 0.0026 + 0.45, 0.8, 1.9);
+      if (k >= 40) {
+        ctx.lineWidth = (mLw + 1.6) / view.scale; ctx.strokeStyle = 'rgba(5,16,28,.5)';
+        for (i = 0; i < roadTiles.mv.length; i++) {
+          var TM = roadTiles.mv[i];
+          if (TM.maxx < x0 || TM.minx > x1 || TM.maxy < y0 || TM.miny > y1) continue;
+          ctx.stroke(TM.path);
+        }
+      }
+      ctx.lineWidth = mLw / view.scale; ctx.strokeStyle = 'rgba(234,179,8,.86)';
+      for (i = 0; i < roadTiles.mv.length; i++) {
+        var TM2 = roadTiles.mv[i];
+        if (TM2.maxx < x0 || TM2.minx > x1 || TM2.maxy < y0 || TM2.miny > y1) continue;
+        ctx.stroke(TM2.path);
+      }
+      ctx.restore();
+    }
+
+    // ---- 지명 라벨 (겹침 방지: 이미 그린 라벨의 바운딩 박스와 비교) ----
     ctx.textBaseline = 'middle';
+    var boxes = [];
+    function boxFree(bx, by, bw, bh) {
+      for (var q = 0; q < boxes.length; q++) {
+        var b = boxes[q];
+        if (bx < b[2] && bx + bw > b[0] && by < b[3] && by + bh > b[1]) return false;
+      }
+      return true;
+    }
+    var FONT_KR = '-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic",sans-serif';
+
+    // 세계 지명(평양·일본·중국·동남아 등)
     for (i = 0; i < CITIES.length; i++) {
       var c = CITIES[i], rank = c[3];
       if (rank === 1 && k < 9) continue;
@@ -329,14 +468,57 @@
       var p = toScreen(c[1], c[0]);
       if (!inView(p[0], p[1], 30)) continue;
       var isBig = rank === 1;
+      ctx.font = (isBig ? '600 12px ' : '500 11px ') + FONT_KR;
+      var cw = ctx.measureText(c[2]).width;
+      if (!boxFree(p[0] + 5, p[1] - 8, cw + 8, 16)) continue;
+      boxes.push([p[0] + 5, p[1] - 8, p[0] + 13 + cw, p[1] + 8]);
       ctx.beginPath();
       ctx.arc(p[0], p[1], isBig ? 2.1 : 1.6, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(185,212,235,.78)'; ctx.fill();
-      ctx.font = (isBig ? '600 12px ' : '500 11px ') + '-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic",sans-serif';
       ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(4,15,27,.82)';
       ctx.strokeText(c[2], p[0] + 6, p[1] - 0.5);
       ctx.fillStyle = isBig ? 'rgba(205,224,242,.9)' : 'rgba(158,186,210,.8)';
       ctx.fillText(c[2], p[0] + 6, p[1] - 0.5);
+    }
+
+    // 대한민국 시·군 (등급별 최소 확대 수준: 1=광역시·대도시 2=중도시 3=소도시 4=군·소규모)
+    for (i = 0; i < PLACES.length; i++) {
+      var pl = PLACES[i], prk = pl[3];
+      var pmk = prk === 1 ? 8 : prk === 2 ? 22 : prk === 3 ? 50 : 80;
+      if (k < pmk) continue;
+      var sp = toScreen(pl[1], pl[0]);
+      if (!inView(sp[0], sp[1], 40)) continue;
+      ctx.font = (prk === 1 ? '700 13px ' : prk === 2 ? '600 12px ' : prk === 3 ? '500 11.5px ' : '500 11px ') + FONT_KR;
+      var pw = ctx.measureText(pl[2]).width;
+      if (!boxFree(sp[0] - 5, sp[1] - 8, pw + 19, 16)) continue;
+      boxes.push([sp[0] - 5, sp[1] - 8, sp[0] + 14 + pw, sp[1] + 8]);
+      ctx.beginPath(); ctx.arc(sp[0], sp[1], prk === 1 ? 2.8 : 2.1, 0, Math.PI * 2);
+      if (prk === 1) { ctx.fillStyle = 'rgba(214,232,248,.94)'; ctx.fill(); }
+      else { ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(190,216,238,.88)'; ctx.stroke(); }
+      ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(4,15,27,.86)';
+      ctx.strokeText(pl[2], sp[0] + 6, sp[1] - 0.5);
+      ctx.fillStyle = prk === 1 ? 'rgba(228,241,252,.96)' : prk === 2 ? 'rgba(205,224,242,.92)' : 'rgba(176,202,225,.86)';
+      ctx.fillText(pl[2], sp[0] + 6, sp[1] - 0.5);
+    }
+
+    // 대한민국 읍·면 (읍을 먼저, 더 가까이 확대하면 면까지)
+    if (k >= 190) {
+      ctx.font = '500 10.5px ' + FONT_KR;
+      for (i = 0; i < TOWNS.length; i++) {
+        var tw = TOWNS[i];
+        if (!tw[3] && k < 260) continue;
+        var tp = toScreen(tw[1], tw[0]);
+        if (!inView(tp[0], tp[1], 20)) continue;
+        var twW = ctx.measureText(tw[2]).width;
+        if (!boxFree(tp[0] - 4, tp[1] - 7, twW + 17, 14)) continue;
+        boxes.push([tp[0] - 4, tp[1] - 7, tp[0] + 13 + twW, tp[1] + 7]);
+        ctx.beginPath(); ctx.arc(tp[0], tp[1], 1.9, 0, Math.PI * 2);
+        ctx.lineWidth = 1.3; ctx.strokeStyle = 'rgba(170,198,222,.8)'; ctx.stroke();
+        ctx.lineWidth = 2.6; ctx.strokeStyle = 'rgba(4,15,27,.82)';
+        ctx.strokeText(tw[2], tp[0] + 5, tp[1] - 0.5);
+        ctx.fillStyle = 'rgba(158,186,210,.84)';
+        ctx.fillText(tw[2], tp[0] + 5, tp[1] - 0.5);
+      }
     }
 
     // 공항 마커
@@ -887,6 +1069,12 @@
   // 검증용 핸들
   window.flightApp = {
     toggleSim: function (on) { setSim(on == null ? !sim.on : on); },
+    setView: function (lat, lon, k) {
+      follow = false; $('btnFollow').classList.remove('follow-on');
+      if (lat != null && lon != null) centerOn(lat, lon);
+      if (k) view.scale = 360 * k;
+    },
+    setZoom: function (k) { view.scale = clamp(360 * k, MIN_SCALE, MAX_SCALE); }, 
     toggleCollapse: function (v) { setCollapsed(v == null ? !collapsed : v); },
     enterCapture: enterCapture,
     exitCapture: exitCapture,
@@ -901,7 +1089,9 @@
         remainingText: $('valRemain').textContent, etaText: $('valEta').textContent,
         speedText: $('valSpeed').textContent, altText: $('valAlt').textContent,
         altMText: $('valAltM').textContent, hdgText: $('valHdg').textContent, pctText: $('valPct').textContent,
-        routeKm: route.totalKm, landPolygons: landPaths.length
+        routeKm: route.totalKm, landPolygons: landPaths.length,
+        roadChains: roadChainCount, roadTiles: { mv: roadTiles.mv.length, ur: roadTiles.ur.length, nt: roadTiles.nt.length, je: roadTiles.je.length },
+        greenPolygons: greenPolys.length, places: PLACES.length, towns: TOWNS.length, zoomK: view.scale / 360
       };
     }
   };
