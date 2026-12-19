@@ -13,10 +13,14 @@ const ASSETS = [
   './apple-touch-icon.png'
 ];
 
+// HTTP 캐시(GitHub Pages는 HTML을 최대 10분 캐시)를 건너뛰고 항상 새 파일을 받아 캐시한다.
+// 이렇게 해야 새 버전을 올렸을 때 기존 사용자의 캐시가 옛 파일로 채워지지 않는다.
+const REQUESTS = ASSETS.map((url) => new Request(url, { cache: 'reload' }));
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE)
-      .then((cache) => cache.addAll(ASSETS))
+      .then((cache) => cache.addAll(REQUESTS))
       .then(() => self.skipWaiting())
   );
 });
@@ -35,14 +39,16 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // 페이지 이동은 항상 캐시된 index.html로 (오프라인에서 바로 열림)
+  // 페이지 이동은 네트워크 우선(새 버전 반영), 실패하면 캐시된 index.html (오프라인에서 바로 열림)
   if (req.mode === 'navigate') {
     event.respondWith(
-      caches.match('./index.html').then((hit) => hit || fetch(req).then((res) => {
-        const copy = res.clone();
-        caches.open(CACHE).then((c) => c.put('./index.html', copy));
+      fetch(req).then((res) => {
+        if (res && res.ok) {
+          const copy = res.clone();
+          caches.open(CACHE).then((c) => c.put('./index.html', copy));
+        }
         return res;
-      }))
+      }).catch(() => caches.match('./index.html').then((hit) => hit || caches.match('./')))
     );
     return;
   }
