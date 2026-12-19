@@ -1,6 +1,6 @@
 /* Flight Tracker — offline-first service worker.
    모든 자원을 설치 시 사전 캐시하고, 네트워크가 없어도 캐시만으로 동작한다. */
-const CACHE = 'flight-tracker-v1';
+const CACHE = 'flight-tracker-v2';
 const ASSETS = [
   './',
   './index.html',

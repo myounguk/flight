@@ -140,6 +140,20 @@
   }
   var settings = loadSettings();
 
+  // 접기/펼치기 UI 상태 (항공편 설정과 별도 키로 저장)
+  var UI_KEY = 'flightTracker.ui.v1';
+  var collapsed = false;
+  function loadUiState() {
+    try {
+      var u = JSON.parse(localStorage.getItem(UI_KEY) || '{}') || {};
+      collapsed = u.collapsed === true;
+    } catch (e) { collapsed = false; }
+  }
+  function saveUiState() {
+    try { localStorage.setItem(UI_KEY, JSON.stringify({ collapsed: collapsed })); } catch (e) { /* 저장소 막혀도 동작 */ }
+  }
+  loadUiState();
+
   var view = { cx: 0, cy: 0, scale: 360 * 48 };
   var MIN_SCALE = 360 * 4.2, MAX_SCALE = 360 * 900, FOLLOW_K = 62; // FOLLOW_K: 1도 = 62px
   var follow = true;
@@ -226,7 +240,7 @@
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
     ctx.shadowColor = 'rgba(62,166,255,.9)';
-    ctx.shadowBlur = 26 / s;
+    ctx.shadowBlur = 17 / s;
     var shapes = [
       [[-4, -46], [4, -46], [6.5, -12], [6.5, 40], [2.2, 47], [-2.2, 47], [-6.5, 40], [-6.5, -12]],
       [[-6, -8], [-46, 13], [-46, 20], [-6, 11]],
@@ -234,7 +248,7 @@
       [[-3.2, 33], [-21, 43], [-21, 46.5], [-2.8, 42]],
       [[3.2, 33], [21, 43], [21, 46.5], [2.8, 42]]
     ];
-    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 7;
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 6.6;
     shapes.forEach(function (sh) {
       ctx.beginPath();
       sh.forEach(function (p, i) { if (i === 0) ctx.moveTo(p[0], p[1]); else ctx.lineTo(p[0], p[1]); });
@@ -396,7 +410,7 @@
     if (pos) {
       var pp = toScreen(pos.lat, pos.lon);
       var hdg = pos.hdg;
-      var size = capture ? 60 : 48;
+      var size = capture ? 40 : 32;
       ctx.save();
       ctx.translate(pp[0], pp[1]);
       if (hdg != null && isFinite(hdg)) ctx.rotate(rad(hdg));
@@ -445,6 +459,34 @@
     $('cardMeta').textContent = settings.memo || '';
     $('cardTip').textContent = '';
     $('cardTip').classList.remove('show');
+    updateCompact();
+  }
+
+  /* 접힌 상태의 한 줄 요약: 편명·노선 / 남은시간·속도 */
+  function updateCompact() {
+    var f = fromAp(), t = toAp();
+    $('compactFlight').textContent = settings.flight || 'FLIGHT';
+    $('compactRoute').innerHTML = f.iata + '<span>→</span>' + t.iata;
+    var remain = $('valRemain').textContent, spd = $('valSpeed').textContent;
+    var parts = [];
+    if (remain && remain !== '----') parts.push(remain);
+    if (spd && spd !== '---') parts.push(spd + ' KPH');
+    $('compactStat').textContent = parts.length ? parts.join(' · ') : '---';
+  }
+
+  function applyCollapse() {
+    var btn = $('btnCollapse');
+    $('card').classList.toggle('collapsed', collapsed);
+    btn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    btn.setAttribute('aria-label', collapsed ? '항공편 정보 펼치기' : '항공편 정보 접기');
+    btn.title = collapsed ? '펼치기' : '접기';
+    $('compactRow').setAttribute('aria-hidden', collapsed ? 'false' : 'true');
+    updateCompact();
+  }
+  function setCollapsed(v) {
+    collapsed = !!v;
+    saveUiState();
+    applyCollapse();
   }
 
   function updateBadge() {
@@ -480,6 +522,7 @@
       $('valHdg').textContent = '---°';
       $('valPct').textContent = '0%';
       $('progBar').style.width = '0%';
+      updateCompact();
       return;
     }
     var remaining = haversineKm(pos, route.to);
@@ -512,6 +555,7 @@
       $('valRemain').textContent = '----';
       $('valEta').textContent = '----';
     }
+    updateCompact();
   }
 
   /* ------------------------------------------------------------------ *
@@ -746,6 +790,16 @@
    *  이벤트 연결
    * ------------------------------------------------------------------ */
   $('card').addEventListener('click', function () { if (capture) exitCapture(); else openSheet(); });
+  $('btnCollapse').addEventListener('click', function (e) {
+    e.stopPropagation();
+    if (capture) return;
+    setCollapsed(!collapsed);
+  });
+  $('compactRow').addEventListener('click', function (e) {
+    if (capture || !collapsed) return;
+    e.stopPropagation();
+    setCollapsed(false);
+  });
   $('btnSim').addEventListener('click', function () { setSim(!sim.on); });
   $('btnCapture').addEventListener('click', enterCapture);
   $('btnFollow').addEventListener('click', function () {
@@ -817,6 +871,7 @@
   resize();
   buildRoute();
   updateHeader();
+  applyCollapse();
   fitRoute();
   updateBadge();
   startGps();
@@ -831,12 +886,15 @@
   // 검증용 핸들
   window.flightApp = {
     toggleSim: function (on) { setSim(on == null ? !sim.on : on); },
+    toggleCollapse: function (v) { setCollapsed(v == null ? !collapsed : v); },
     enterCapture: enterCapture,
     exitCapture: exitCapture,
     openSettings: openSheet,
     state: function () {
       return {
-        settings: settings, simOn: sim.on, simT: sim.t, capture: capture, follow: follow,
+        settings: settings, simOn: sim.on, simT: sim.t, capture: capture, follow: follow, collapsed: collapsed,
+        compactText: $('compactStat').textContent, compactFlight: $('compactFlight').textContent, compactRoute: $('compactRoute').textContent,
+        cardHeight: Math.round($('card').getBoundingClientRect().height),
         view: { cx: view.cx, cy: view.cy, scale: view.scale },
         gpsStatus: gps.status,
         remainingText: $('valRemain').textContent, etaText: $('valEta').textContent,

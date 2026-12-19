@@ -68,11 +68,36 @@
     border: 1px solid rgba(170, 210, 245, .16);
     -webkit-backdrop-filter: blur(22px) saturate(140%); backdrop-filter: blur(22px) saturate(140%);
     box-shadow: 0 18px 50px rgba(0,0,0,.42), inset 0 1px 0 rgba(255,255,255,.06);
-    transition: background .35s, border-color .35s; }
-  .card-head { display: flex; align-items: center; justify-content: space-between; }
-  .card-title { font-size: 17px; font-weight: 600; letter-spacing: -.01em; }
+    transition: background .35s, border-color .35s, padding .3s cubic-bezier(.2,.8,.25,1); }
+  .card.collapsed { padding: 12px 14px 12px 16px; }
+  .card-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .card-title { font-size: 17px; font-weight: 600; letter-spacing: -.01em; flex: none; }
+  .card-head-right { display: flex; align-items: center; gap: 4px; min-width: 0; margin-left: auto; }
   .card-meta { font-size: 12px; color: var(--muted); font-weight: 500; letter-spacing: .02em; text-align: right;
     max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* 접기 / 펼치기 */
+  .collapse-btn { appearance: none; flex: none; width: 40px; height: 40px; margin: -8px -8px -8px 0;
+    border: none; border-radius: 12px; background: rgba(150,190,225,.10); color: #a9cbe6;
+    display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+    touch-action: manipulation; transition: background .2s, opacity .25s, transform .15s; }
+  .collapse-btn:active { background: rgba(150,190,225,.24); transform: scale(.94); }
+  .collapse-btn svg { width: 18px; height: 18px; display: block;
+    transition: transform .3s cubic-bezier(.2,.8,.25,1); }
+  .card.collapsed .collapse-btn svg { transform: rotate(180deg); }
+  .card-body { overflow: hidden; max-height: 340px; opacity: 1;
+    transition: max-height .32s cubic-bezier(.2,.8,.25,1), opacity .2s ease; }
+  .card.collapsed .card-body { max-height: 0; opacity: 0; }
+  .compact-row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
+    margin-top: 0; max-height: 0; opacity: 0; overflow: hidden;
+    transition: max-height .32s cubic-bezier(.2,.8,.25,1), margin-top .32s cubic-bezier(.2,.8,.25,1), opacity .22s ease; }
+  .card.collapsed .compact-row { margin-top: 7px; max-height: 34px; opacity: 1; }
+  .compact-left { display: flex; align-items: baseline; gap: 7px; min-width: 0; }
+  .compact-flight { font-size: 16.5px; font-weight: 800; letter-spacing: .01em; line-height: 1.2; white-space: nowrap; }
+  .compact-route { font-size: 12.5px; font-weight: 700; letter-spacing: .07em; color: var(--accent-2); line-height: 1.2; white-space: nowrap; }
+  .compact-route span { color: var(--muted); margin: 0 2px; font-weight: 500; }
+  .compact-stat { font-size: 12.5px; font-weight: 600; color: #bad7ee; letter-spacing: .01em; line-height: 1.2;
+    font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
   .flight-line { display: flex; align-items: baseline; gap: 10px; margin-top: 10px; }
   .flight-no { font-size: 26px; font-weight: 800; letter-spacing: .01em; line-height: 1.1; }
   .route-code { font-size: 15px; font-weight: 700; letter-spacing: .08em; color: var(--accent-2); }
@@ -181,7 +206,9 @@
   body.capture .card-wrap { top: calc(env(safe-area-inset-top, 0px) + 64px); left: 16px; right: 16px; }
   body.capture .card { background: linear-gradient(180deg, rgba(10,26,42,.72), rgba(5,16,28,.60));
     border-color: rgba(170,210,245,.14); box-shadow: 0 20px 60px rgba(0,0,0,.35); padding: 18px 20px 17px; }
+  body.capture .card.collapsed { padding: 12px 18px; }
   body.capture .card-meta { opacity: .55; }
+  body.capture .collapse-btn { opacity: 0; pointer-events: none; }
 
   @media (min-width: 520px) {
     .card-wrap { top: calc(env(safe-area-inset-top, 0px) + 66px); }
@@ -205,26 +232,37 @@
   <section class="card" id="card">
     <div class="card-head">
       <span class="card-title">Flight Info</span>
-      <span class="card-meta" id="cardMeta"></span>
+      <div class="card-head-right">
+        <span class="card-meta" id="cardMeta"></span>
+        <button class="collapse-btn" id="btnCollapse" type="button" aria-expanded="true" aria-controls="cardBody" aria-label="항공편 정보 접기" title="접기">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>
+        </button>
+      </div>
     </div>
-    <div class="flight-line">
-      <span class="flight-no" id="flightNo">7C106</span>
-      <span class="route-code" id="routeCode">CJU<span>→</span>GMP</span>
+    <div class="compact-row" id="compactRow" aria-hidden="true">
+      <span class="compact-left"><span class="compact-flight" id="compactFlight">7C106</span><span class="compact-route" id="compactRoute">CJU<span>→</span>GMP</span></span>
+      <span class="compact-stat" id="compactStat">---</span>
     </div>
-    <div class="stats-2">
-      <div class="stat"><div class="stat-label">Remaining</div><div class="stat-value" id="valRemain">----</div></div>
-      <div class="stat"><div class="stat-label">ETA</div><div class="stat-value" id="valEta">----</div></div>
+    <div class="card-body" id="cardBody">
+      <div class="flight-line">
+        <span class="flight-no" id="flightNo">7C106</span>
+        <span class="route-code" id="routeCode">CJU<span>→</span>GMP</span>
+      </div>
+      <div class="stats-2">
+        <div class="stat"><div class="stat-label">Remaining</div><div class="stat-value" id="valRemain">----</div></div>
+        <div class="stat"><div class="stat-label">ETA</div><div class="stat-value" id="valEta">----</div></div>
+      </div>
+      <div class="stats-3">
+        <div class="stat"><div class="stat-value" id="valSpeed">---</div><div class="stat-label">KPH</div></div>
+        <div class="stat"><div class="stat-value" id="valAlt">----</div><div class="stat-label">FEET<span class="stat-sub" id="valAltM"></span></div></div>
+        <div class="stat"><div class="stat-value" id="valHdg">---°</div><div class="stat-label" id="hdgLabel">Track</div></div>
+      </div>
+      <div class="progress-row">
+        <div class="bar"><i id="progBar"></i></div>
+        <span class="pct" id="valPct">0%</span>
+      </div>
+      <div class="card-tip" id="cardTip"></div>
     </div>
-    <div class="stats-3">
-      <div class="stat"><div class="stat-value" id="valSpeed">---</div><div class="stat-label">KPH</div></div>
-      <div class="stat"><div class="stat-value" id="valAlt">----</div><div class="stat-label">FEET<span class="stat-sub" id="valAltM"></span></div></div>
-      <div class="stat"><div class="stat-value" id="valHdg">---°</div><div class="stat-label" id="hdgLabel">Track</div></div>
-    </div>
-    <div class="progress-row">
-      <div class="bar"><i id="progBar"></i></div>
-      <span class="pct" id="valPct">0%</span>
-    </div>
-    <div class="card-tip" id="cardTip"></div>
   </section>
 </div>
 
