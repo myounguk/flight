@@ -255,6 +255,8 @@
   var phaseSince = 0;
   var route = { from: null, to: null, pts: [], totalKm: 0 };
   var pickerFor = 'from';
+  var pickerFlow = 'single';   // 'single': 출발/도착 개별 수정 · 'new': + 새 노선 (출발 → 도착 연속 선택)
+  var newRouteFrom = null;     // 새 노선 흐름에서 먼저 고른 출발 공항 코드
 
   /* ------------------------------------------------------------------ *
    *  지도 색상 팔레트 (다크 / 라이트)
@@ -1184,6 +1186,12 @@
     else { settings.from = 'CJU'; settings.to = 'GMP'; }
     renderSettings(); onRouteChange();
   }
+  function newRouteButton() {
+    var nb = document.createElement('button'); nb.type = 'button'; nb.className = 'chip-new'; nb.id = 'btnNewRoute';
+    nb.setAttribute('aria-label', '새 노선 추가'); nb.textContent = '+ 새 노선';
+    nb.addEventListener('click', startNewRoute);
+    return nb;
+  }
   function renderFavorites() {
     var box = $('favChips'); if (!box) return;
     box.innerHTML = '';
@@ -1194,6 +1202,7 @@
       q.textContent = 'CJU ⇄ GMP 자주 쓰는 노선';
       q.addEventListener('click', toggleQuickRoute);
       box.appendChild(q);
+      box.appendChild(newRouteButton());
       return;
     }
     if (hint) hint.style.display = 'none';
@@ -1208,6 +1217,26 @@
       del.addEventListener('click', function (ev) { ev.stopPropagation(); removeFavorite(idx); });
       chip.appendChild(apply); chip.appendChild(del); box.appendChild(chip);
     });
+    box.appendChild(newRouteButton());
+  }
+  // + 새 노선: 출발 공항 선택 → 도착 공항 선택으로 이어지는 연속 흐름
+  function startNewRoute() {
+    pickerFlow = 'new'; newRouteFrom = null;
+    openPicker('from');
+  }
+  function updatePickerHead() {
+    var t = $('pickerTitle'), sub = $('pickerSub');
+    if (!t) return;
+    if (pickerFlow === 'new' && pickerFor === 'to' && newRouteFrom) {
+      t.textContent = '출발: ' + newRouteFrom + ' → 도착 공항 선택';
+      if (sub) { sub.textContent = '2단계 · 도착 공항을 고르면 새 노선이 완성돼요'; sub.hidden = false; }
+    } else if (pickerFlow === 'new') {
+      t.textContent = '새 노선 · 출발 공항 선택';
+      if (sub) { sub.textContent = '1단계 · 출발 공항을 고르면 도착 공항 선택으로 이어집니다'; sub.hidden = false; }
+    } else {
+      t.textContent = pickerFor === 'from' ? '출발 공항 선택' : '도착 공항 선택';
+      if (sub) { sub.textContent = ''; sub.hidden = true; }
+    }
   }
   // 자주 가는 노선에 추가 — 같은 편명+노선이 있으면 맨 앞으로 갱신
   function addFavorite(flight, from, to) {
@@ -1281,7 +1310,7 @@
       any = true;
       var h = document.createElement('div'); h.className = 'picker-group'; h.textContent = g[1]; list.appendChild(h);
       items.forEach(function (a) {
-        var cur = pickerFor === 'from' ? settings.from : settings.to;
+        var cur = pickerFlow === 'new' ? null : (pickerFor === 'from' ? settings.from : settings.to);
         var b = document.createElement('button'); b.type = 'button'; b.className = 'ap-row' + (a.iata === cur ? ' sel' : '');
         b.innerHTML = '<span class="code"></span><span class="nm"><b></b><small></small></span><span class="chk"></span>';
         b.querySelector('.code').textContent = a.iata;
@@ -1299,13 +1328,38 @@
   }
   function openPicker(which) {
     pickerFor = which;
-    $('pickerTitle').textContent = which === 'from' ? '출발 공항 선택' : '도착 공항 선택';
+    updatePickerHead();
     $('pickerSearch').value = '';
     renderPicker();
     $('picker').classList.add('show');
+    $('pickerList').scrollTop = 0;
   }
-  function closePicker() { $('picker').classList.remove('show'); $('pickerSearch').blur(); }
+  function closePicker() {
+    $('picker').classList.remove('show'); $('pickerSearch').blur();
+    pickerFlow = 'single'; newRouteFrom = null;
+  }
   function applyPick(code) {
+    if (pickerFlow === 'new') {
+      if (pickerFor === 'from') {
+        // 출발 공항 선택 → 같은 피커에서 도착 공항 선택으로 이어짐
+        newRouteFrom = code; pickerFor = 'to';
+        $('pickerSearch').value = '';
+        updatePickerHead(); renderPicker();
+        $('pickerList').scrollTop = 0;
+        return;
+      }
+      if (code === newRouteFrom) {
+        showToast('출발 공항과 다른 공항을 선택해 주세요');
+        return;
+      }
+      settings.from = newRouteFrom; settings.to = code;
+      pickerFlow = 'single'; newRouteFrom = null;
+      closePicker();
+      renderSettings();
+      onRouteChange();
+      showToast('새 노선 ' + settings.from + ' → ' + settings.to + ' · 저장을 누르면 즐겨찾기에 등록돼요');
+      return;
+    }
     var prevFrom = settings.from, prevTo = settings.to;
     if (pickerFor === 'from') {
       if (code === settings.to) settings.to = prevFrom;
@@ -1457,8 +1511,8 @@
   $('inMemo').addEventListener('input', function () {
     settings.memo = this.value; saveSettings(); updateHeader();
   });
-  $('pickFrom').addEventListener('click', function () { openPicker('from'); });
-  $('pickTo').addEventListener('click', function () { openPicker('to'); });
+  $('pickFrom').addEventListener('click', function () { pickerFlow = 'single'; newRouteFrom = null; openPicker('from'); });
+  $('pickTo').addEventListener('click', function () { pickerFlow = 'single'; newRouteFrom = null; openPicker('to'); });
   $('btnSwap').addEventListener('click', function () {
     var a = settings.from; settings.from = settings.to; settings.to = a;
     renderSettings(); onRouteChange();
@@ -1558,6 +1612,10 @@
     setTheme: function (v) { setTheme(v); },
     theme: function () { return theme; },
     favorites: function () { return favorites.map(favLabel); },
+    pickerState: function () {
+      return { open: $('picker').classList.contains('show'), flow: pickerFlow, for: pickerFor, newFrom: newRouteFrom,
+        title: $('pickerTitle').textContent, sub: ($('pickerSub') || {}).textContent || '' };
+    },
     state: function () {
       return {
         settings: settings, favorites: favorites.map(favLabel), favCount: favorites.length,

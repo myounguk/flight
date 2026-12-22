@@ -227,7 +227,12 @@
     min-width: 26px; padding: 0 7px; cursor: pointer; }
   .fav-chip-del:active { background: rgba(255,120,120,.24); color: #ffb3b3; }
   .fav-hint { font-size: 11px; color: var(--muted); margin-top: 7px; line-height: 1.45; }
-  .toast { position: fixed; z-index: 30; left: 50%; transform: translateX(-50%) translateY(8px);
+  .chip-new { appearance: none; display: inline-flex; align-items: center; justify-content: center; gap: 3px;
+    min-height: 34px; padding: 0 13px; border-radius: 999px; border: 1px dashed rgba(110,190,255,.55);
+    background: rgba(46,143,230,.07); color: #a6d4ff; font-family: var(--font); font-size: 12.5px; font-weight: 700;
+    letter-spacing: .01em; cursor: pointer; transition: background .15s, border-color .15s; }
+  .chip-new:active { background: rgba(46,143,230,.24); border-color: rgba(110,190,255,.8); }
+  .toast { position: fixed; z-index: 50; left: 50%; transform: translateX(-50%) translateY(8px);
     bottom: calc(env(safe-area-inset-bottom, 0px) + 172px); max-width: calc(100% - 40px);
     font-size: 12px; font-weight: 600; color: #fff; background: rgba(20,44,68,.94); border: 1px solid rgba(110,190,255,.45);
     padding: 9px 14px; border-radius: 999px; opacity: 0; transition: opacity .25s, transform .25s; pointer-events: none;
@@ -239,7 +244,10 @@
     transform: translateY(100%); transition: transform .28s cubic-bezier(.2,.8,.25,1); }
   .picker.show { transform: translateY(0); }
   .picker-head { padding: calc(env(safe-area-inset-top, 0px) + 14px) 16px 10px; display: flex; align-items: center; gap: 10px; }
-  .picker-title { font-size: 17px; font-weight: 700; flex: 1; }
+  .picker-heading { flex: 1; min-width: 0; }
+  .picker-title { font-size: 17px; font-weight: 700; line-height: 1.25; }
+  .picker-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; line-height: 1.35; }
+  .picker-sub[hidden] { display: none; }
   .picker-search { padding: 0 16px 10px; }
   .picker-search input { width: 100%; height: 44px; border-radius: 13px; border: 1px solid rgba(160,205,245,.18); background: rgba(6,18,30,.9);
     color: var(--text); font-family: var(--font); font-size: 15px; padding: 0 14px; outline: none; }
@@ -312,6 +320,8 @@
   body.theme-light .fav-chip-apply:active { background: rgba(37,99,235,.18); }
   body.theme-light .fav-chip-del { border-left-color: rgba(37,99,235,.2); }
   body.theme-light .fav-chip-del:active { background: rgba(220,38,38,.12); color: #b91c1c; }
+  body.theme-light .chip-new { border-color: rgba(37,99,235,.5); background: rgba(37,99,235,.05); color: #1d4ed8; }
+  body.theme-light .chip-new:active { background: rgba(37,99,235,.16); border-color: rgba(37,99,235,.75); }
   body.theme-light .toast { color: #0f172a; background: rgba(255,255,255,.96); border-color: rgba(37,99,235,.35); box-shadow: 0 8px 24px rgba(15,23,42,.18); }
   body.theme-light .picker { background: #f8fafc; }
   body.theme-light .picker-search input { border-color: rgba(148,163,184,.45); background: #ffffff; }
@@ -450,13 +460,16 @@
 <section class="picker" id="picker" aria-label="공항 선택">
   <div class="picker-head">
     <button class="x-btn" id="pickerClose" type="button" aria-label="닫기">✕</button>
-    <span class="picker-title" id="pickerTitle">출발 공항</span>
+    <div class="picker-heading">
+      <div class="picker-title" id="pickerTitle">출발 공항</div>
+      <div class="picker-sub" id="pickerSub" hidden></div>
+    </div>
   </div>
   <div class="picker-search"><input id="pickerSearch" type="search" placeholder="공항명 · 도시 · 코드 검색 (예: 제주, CJU, 도쿄)" autocomplete="off"></div>
   <div class="picker-list" id="pickerList"></div>
 </section>
 
 <script src="./mapdata.js?v=13"></script>
-<script src="./app.js?v=13"></script>
+<script src="./app.js?v=14"></script>
 </body>
 </html>
