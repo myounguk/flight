@@ -1,7 +1,7 @@
 /* Flight Tracker — offline-first service worker.
    모든 자원을 설치 시 사전 캐시하고, 네트워크가 없어도 캐시만으로 동작한다.
-   v8: 다크/라이트 화면 모드 전환 — 설정 시트 화면 모드 선택, 라이트 테마·지도 팔레트, localStorage 유지. */
-const CACHE = 'flight-tracker-v8';
+   v9: 자동 따라가기(◎ 활성 글로우·드래그 시 해제) + 지도 방향 전환(북쪽 고정 ↔ 진행 방향 위, 라벨 항상 바르게). */
+const CACHE = 'flight-tracker-v9';
 const ASSETS = [
   './',
   './index.html',

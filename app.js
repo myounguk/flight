@@ -220,6 +220,19 @@
   var view = { cx: 0, cy: 0, scale: 360 * 48 };
   var MIN_SCALE = 360 * 4.2, MAX_SCALE = 360 * 900, FOLLOW_K = 62; // FOLLOW_K: 1도 = 62px
   var follow = true;
+  var userPanned = false; // 사용자가 지도를 직접 끌었는지 (첫 GPS 수신 때 강제 재중앙 방지)
+
+  // 지도 방향 모드 (북쪽 고정 / 진행 방향 위) — localStorage 유지, 기본값 북쪽 고정
+  var ORIENT_KEY = 'flightTracker.orient.v1';
+  var orient = 'north';   // 'north' | 'track'
+  var mapRot = 0;         // 현재 지도 회전(rad, 시계방향 +). 진행 방향 위이면 -heading
+  var mapRotDeg = 0;
+  var trackHdg = null;    // 진행 방향 위 모드에서 보간 중인 진행 방향(도)
+  var lastNeedleTenths = 1e9;
+  function loadOrient() { try { orient = localStorage.getItem(ORIENT_KEY) === 'track' ? 'track' : 'north'; } catch (e) { orient = 'north'; } }
+  function saveOrient() { try { localStorage.setItem(ORIENT_KEY, orient); } catch (e) { /* 저장소 막혀도 동작 */ } }
+  loadOrient();
+
   var capture = false;
   var sim = { on: false, t: 0.34, speedKph: 516, altFt: 6381 };
   var gps = { status: 'idle', lat: null, lon: null, speedKph: null, altM: null, hdg: null, acc: null, ts: 0, prev: null, moved: false, mock: false };
@@ -296,6 +309,17 @@
     DPR = Math.min(window.devicePixelRatio || 1, 3);
     canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
     canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+    placeOrientBtn();
+  }
+  // 나침반 버튼을 ◎ 버튼 바로 위 같은 열에 맞춘다 (하단 바 버튼 폭이 화면마다 달라도 정렬)
+  function placeOrientBtn() {
+    var b = $('btnOrient'), f = $('btnFollow');
+    if (!b || !f) return;
+    var r = f.getBoundingClientRect();
+    if (!r.width) return;
+    var bw = b.offsetWidth || 48;
+    b.style.right = Math.max(8, Math.round(W - (r.left + r.right) / 2 - bw / 2)) + 'px';
+    b.style.bottom = Math.max(8, Math.round(H - r.top + 8)) + 'px';
   }
 
   // 육지 폴리곤을 월드 좌표 Path2D로 미리 만들어 둔다
@@ -364,14 +388,39 @@
     }
   })();
 
-  function toScreen(lat, lon) {
-    return [
-      (mercX(lon) - view.cx) * view.scale + W / 2,
-      (mercY(lat) - view.cy) * view.scale + H / 2
-    ];
-  }
+  // 월드(머케이터) → 화면. mapRot만큼 화면 중심을 축으로 회전한다.
+  function toScreen(lat, lon) { return worldToScreen(mercX(lon), mercY(lat)); }
   function worldToScreen(wx, wy) {
-    return [(wx - view.cx) * view.scale + W / 2, (wy - view.cy) * view.scale + H / 2];
+    var dx = (wx - view.cx) * view.scale, dy = (wy - view.cy) * view.scale;
+    if (mapRot) {
+      var c = Math.cos(mapRot), s = Math.sin(mapRot);
+      return [dx * c - dy * s + W / 2, dx * s + dy * c + H / 2];
+    }
+    return [dx + W / 2, dy + H / 2];
+  }
+  function screenToWorld(px, py) {
+    var dx = px - W / 2, dy = py - H / 2;
+    if (mapRot) {
+      var c = Math.cos(mapRot), s = Math.sin(mapRot);
+      var rx = dx * c + dy * s, ry = -dx * s + dy * c;
+      dx = rx; dy = ry;
+    }
+    return [view.cx + dx / view.scale, view.cy + dy / view.scale];
+  }
+  // 현재 보이는 월드 영역의 바운딩 박스 (회전을 포함한 보수적 범위)
+  function viewWorldBounds() {
+    var c = Math.abs(Math.cos(mapRot)), s = Math.abs(Math.sin(mapRot));
+    var ex = (c * W / 2 + s * H / 2) / view.scale;
+    var ey = (s * W / 2 + c * H / 2) / view.scale;
+    return [view.cx - ex, view.cy - ey, view.cx + ex, view.cy + ey];
+  }
+  // 캔버스를 월드 좌표계로 — 회전(mapRot)까지 포함해 육지·녹지·도로·격자를 그린다.
+  function applyWorldTransform() {
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.translate(W / 2, H / 2);
+    if (mapRot) ctx.rotate(mapRot);
+    ctx.scale(view.scale, view.scale);
+    ctx.translate(-view.cx, -view.cy);
   }
   function inView(px, py, m) { m = m || 0; return px > -m && px < W + m && py > -m && py < H + m; }
 
@@ -501,28 +550,32 @@
     glow.addColorStop(0, PAL.glow[0]); glow.addColorStop(1, PAL.glow[1]);
     ctx.fillStyle = glow; ctx.fillRect(0, 0, W, H);
 
-    // 경위선
-    var lonMin = invMercLon(view.cx - (W / 2) / view.scale), lonMax = invMercLon(view.cx + (W / 2) / view.scale);
-    var latMax = invMercLat(view.cy - (H / 2) / view.scale), latMin = invMercLat(view.cy + (H / 2) / view.scale);
+    // 보이는 월드 영역 (회전을 포함한 바운딩 박스)
+    var bnd = viewWorldBounds();
+    var x0 = bnd[0], y0 = bnd[1], x1 = bnd[2], y1 = bnd[3];
+    var lonMin = invMercLon(x0), lonMax = invMercLon(x1);
+    var latMax = invMercLat(y0), latMin = invMercLat(y1);
+
+    // 경위선 (지도와 함께 회전)
     var step = k > 220 ? 0.25 : k > 90 ? 0.5 : k > 30 ? 1 : k > 10 ? 2 : 5;
-    ctx.strokeStyle = PAL.grid; ctx.lineWidth = 1;
+    ctx.save();
+    applyWorldTransform();
+    ctx.strokeStyle = PAL.grid; ctx.lineWidth = 1 / view.scale;
     ctx.beginPath();
     for (var lo = Math.ceil(lonMin / step) * step; lo <= lonMax; lo += step) {
-      x = (mercX(lo) - view.cx) * view.scale + W / 2;
-      ctx.moveTo(x, 0); ctx.lineTo(x, H);
+      var glx = mercX(lo);
+      ctx.moveTo(glx, y0); ctx.lineTo(glx, y1);
     }
     for (var la = Math.ceil(latMin / step) * step; la <= latMax; la += step) {
-      y = (mercY(la) - view.cy) * view.scale + H / 2;
-      ctx.moveTo(0, y); ctx.lineTo(W, y);
+      var gly = mercY(la);
+      ctx.moveTo(x0, gly); ctx.lineTo(x1, gly);
     }
     ctx.stroke();
+    ctx.restore();
 
     // 육지 폴리곤 (월드 좌표 변환으로 그려 확대/축소를 빠르게)
-    var x0 = view.cx - (W / 2) / view.scale, x1 = view.cx + (W / 2) / view.scale;
-    var y0 = view.cy - (H / 2) / view.scale, y1 = view.cy + (H / 2) / view.scale;
     ctx.save();
-    ctx.setTransform(DPR * view.scale, 0, 0, DPR * view.scale,
-      DPR * (W / 2 - view.cx * view.scale), DPR * (H / 2 - view.cy * view.scale));
+    applyWorldTransform();
     ctx.fillStyle = PAL.land;
     for (i = 0; i < landPaths.length; i++) {
       var L = landPaths[i];
@@ -541,8 +594,7 @@
     // 녹지(산림·공원) — 확대할수록 큰 산지부터 차례로 나타난다.
     if (k >= 10 && greenPolys.length) {
       ctx.save();
-      ctx.setTransform(DPR * view.scale, 0, 0, DPR * view.scale,
-        DPR * (W / 2 - view.cx * view.scale), DPR * (H / 2 - view.cy * view.scale));
+      applyWorldTransform();
       ctx.fillStyle = PAL.green;
       for (i = 0; i < greenPolys.length; i++) {
         var G = greenPolys[i];
@@ -557,8 +609,7 @@
     var roadsOn = k >= 9;
     if (roadsOn) {
       ctx.save();
-      ctx.setTransform(DPR * view.scale, 0, 0, DPR * view.scale,
-        DPR * (W / 2 - view.cx * view.scale), DPR * (H / 2 - view.cy * view.scale));
+      applyWorldTransform();
       ctx.lineJoin = 'round'; ctx.lineCap = 'round';
       var lw = clamp(k * 0.0022 + 0.35, 0.55, 1.15);   // 일반국도
       if (k >= 26) {
@@ -771,12 +822,15 @@
       var hdg = pos.hdg;
       var size = capture ? 40 : 32;
       var onGround = groundPhase && pos.src === 'gps';
+      // 화면 기준 방위 = 실제 방위 + 지도 회전각. 진행 방향 위이면 heading + (-heading) = 0 → 위쪽
+      var hasHdg = hdg != null && isFinite(hdg);
+      var screenHdg = (hasHdg ? hdg : 0) + mapRotDeg;
       ctx.save();
       ctx.translate(pp[0], pp[1]);
       if (onGround) {
-        drawGroundDot(now, hdg, size);
+        drawGroundDot(now, hasHdg ? screenHdg : null, size);
       } else {
-        if (hdg != null && isFinite(hdg)) ctx.rotate(rad(hdg));
+        ctx.rotate(rad(screenHdg));
         drawPlane(size);
       }
       ctx.restore();
@@ -962,6 +1016,74 @@
    * ------------------------------------------------------------------ */
   function centerOn(lat, lon) { view.cx = mercX(lon); view.cy = mercY(lat); }
 
+  // 자동 따라가기 상태를 ◎ 버튼에 반영 — 켜져 있고 위치가 있을 때만 파란 글로우
+  function syncFollowBtn() {
+    var b = $('btnFollow'); if (!b) return;
+    var on = follow && !!activePos();
+    b.classList.toggle('follow-on', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    b.title = on ? '자동 따라가기 ON — 탭하면 현재 위치로' : '현재 위치로 따라가기';
+    b.setAttribute('aria-label', on ? '자동 따라가기 켜짐 — 현재 위치로 가운데 정렬' : '자동 따라가기 — 현재 위치로 가운데 정렬');
+  }
+  function setFollow(on) { follow = !!on; syncFollowBtn(); }
+
+  /* ---- 지도 방향 모드 (북쪽 고정 ↔ 진행 방향 위) ---- */
+  function updateCompassUI() {
+    var btn = $('btnOrient'); if (!btn) return;
+    var track = orient === 'track';
+    btn.classList.toggle('track-on', track);
+    btn.setAttribute('aria-pressed', track ? 'true' : 'false');
+    btn.title = track ? '지도 방향: 진행 방향 위 — 탭하면 북쪽 고정' : '지도 방향: 북쪽 고정 — 탭하면 진행 방향 위';
+    btn.setAttribute('aria-label', btn.title);
+  }
+  function setNeedle(deg) {
+    var nd = document.querySelector('#btnOrient .needle');
+    if (nd) nd.setAttribute('transform', 'rotate(' + deg.toFixed(1) + ' 50 50)');
+  }
+  function setOrient(mode, silent) {
+    orient = mode === 'track' ? 'track' : 'north';
+    saveOrient();
+    if (orient === 'north') trackHdg = null;
+    updateCompassUI();
+    if (!silent) showToast(orient === 'track' ? '지도 방향 · 진행 방향 위' : '지도 방향 · 북쪽 고정 (N↑)');
+  }
+  function toggleOrient() { setOrient(orient === 'track' ? 'north' : 'track'); }
+
+  /* 프레임마다 지도 회전각을 보간한다.
+     - 진행 방향 위: 현재 heading(시뮬레이션 경로 bearing · GPS heading/연속 좌표)을 위쪽으로 → mapRot = -heading
+     - 정지/저속(< 2 km/h)이나 heading 없음: 직전에 쓰던 heading 유지, 위치 자체가 없으면 북쪽(0)으로 복귀
+     - 359°↔1° 래핑은 최단 각도 차이로 처리해 급회전을 막는다. */
+  function updateOrientation(dt) {
+    var target = 0;
+    if (orient === 'track') {
+      var pos = activePos();
+      if (pos) {
+        var h = pos.hdg, spd = pos.speedKph;
+        var moving = pos.src === 'sim' || (spd != null && isFinite(spd) && spd >= 2);
+        if (h != null && isFinite(h) && moving) {
+          var hRaw = ((h % 360) + 360) % 360;
+          if (trackHdg == null) trackHdg = hRaw;
+          else {
+            var dh = hRaw - trackHdg;
+            while (dh > 180) dh -= 360; while (dh < -180) dh += 360;
+            trackHdg = ((trackHdg + dh * Math.min(1, dt * 5)) % 360 + 360) % 360;
+          }
+        }
+        if (trackHdg != null) target = -trackHdg;
+      } else {
+        trackHdg = null;
+      }
+    }
+    var d = target - mapRotDeg;
+    while (d > 180) d -= 360; while (d < -180) d += 360;
+    var a = dt > 0 ? Math.min(1, dt * 4.5) : 1;
+    mapRotDeg += d * a;
+    if (Math.abs(mapRotDeg) < 0.02 && target === 0) mapRotDeg = 0;
+    mapRot = mapRotDeg * D2R;
+    var tenths = Math.round(mapRotDeg * 10);
+    if (tenths !== lastNeedleTenths) { lastNeedleTenths = tenths; setNeedle(mapRotDeg); }
+  }
+
   function setSim(on) {
     sim.on = !!on;
     sim.t = 0.34;
@@ -969,16 +1091,15 @@
     btn.classList.toggle('sim-on', sim.on);
     btn.setAttribute('aria-pressed', sim.on ? 'true' : 'false');
     if (sim.on) {
-      follow = true;
+      follow = true; userPanned = false;
       view.scale = 360 * FOLLOW_K;
       var p = gcInterp(route.from, route.to, sim.t);
       centerOn(p.lat, p.lon);
-      $('btnFollow').classList.add('follow-on');
     } else {
       follow = false;
-      $('btnFollow').classList.remove('follow-on');
       fitRoute();
     }
+    syncFollowBtn();
     updateBadge();
     lastUi = 0;
   }
@@ -1021,8 +1142,13 @@
 
     if (!gps.moved) {
       gps.moved = true;
-      if (!sim.on) { follow = true; $('btnFollow').classList.add('follow-on'); if (view.scale < 360 * 20) view.scale = 360 * FOLLOW_K; centerOn(gps.lat, gps.lon); }
+      if (!sim.on && !userPanned) {
+        follow = true;
+        if (view.scale < 360 * 20) view.scale = 360 * FOLLOW_K;
+        centerOn(gps.lat, gps.lon);
+      }
     }
+    syncFollowBtn();
     updatePhase(performance.now());
     updateBadge();
     lastUi = 0;
@@ -1207,13 +1333,22 @@
   function zoomAt(px, py, factor) {
     var ns = clamp(view.scale * factor, MIN_SCALE, MAX_SCALE);
     if (follow) { view.scale = ns; return; }
-    var wx = view.cx + (px - W / 2) / view.scale;
-    var wy = view.cy + (py - H / 2) / view.scale;
+    var w = screenToWorld(px, py);
     view.scale = ns;
-    view.cx = wx - (px - W / 2) / ns;
-    view.cy = wy - (py - H / 2) / ns;
+    // 회전 상태에서도 손가락 아래 월드 좌표가 같은 자리에 머물도록 중심 보정
+    var dx = px - W / 2, dy = py - H / 2;
+    var c = Math.cos(mapRot), s = Math.sin(mapRot);
+    var rx = dx * c + dy * s, ry = -dx * s + dy * c;
+    view.cx = w[0] - rx / ns;
+    view.cy = w[1] - ry / ns;
   }
-  function userPan() { if (follow) { follow = false; $('btnFollow').classList.remove('follow-on'); } }
+  function userPan() {
+    userPanned = true;
+    if (follow) {
+      follow = false; syncFollowBtn();
+      showToast('자동 따라가기 해제 · ◎ 를 누르면 다시 켜져요');
+    }
+  }
 
   canvas.addEventListener('pointerdown', function (e) {
     if (canvas.setPointerCapture) { try { canvas.setPointerCapture(e.pointerId); } catch (err) {} }
@@ -1239,7 +1374,10 @@
     if (pointers.size === 1) {
       dragMoved += Math.abs(dx) + Math.abs(dy);
       if (dragMoved > 4) {
-        view.cx -= dx / view.scale; view.cy -= dy / view.scale;
+        // 회전된 지도에서도 손가락을 따라가도록 화면 이동량을 지도 회전만큼 되돌린다
+        var mc = Math.cos(mapRot), ms = Math.sin(mapRot);
+        view.cx -= (dx * mc + dy * ms) / view.scale;
+        view.cy -= (-dx * ms + dy * mc) / view.scale;
         userPan();
       }
     }
@@ -1279,9 +1417,16 @@
   $('btnCapture').addEventListener('click', enterCapture);
   $('btnFollow').addEventListener('click', function () {
     var pos = activePos();
-    follow = true; $('btnFollow').classList.add('follow-on');
-    if (pos) { if (view.scale < 360 * 24) view.scale = 360 * FOLLOW_K; centerOn(pos.lat, pos.lon); }
+    follow = true; userPanned = false; syncFollowBtn();
+    if (pos) {
+      if (view.scale < 360 * 24) view.scale = 360 * FOLLOW_K;
+      centerOn(pos.lat, pos.lon);
+      showToast('현재 위치 자동 따라가기 ON');
+    } else {
+      showToast('GPS 위치를 기다리는 중이에요');
+    }
   });
+  $('btnOrient').addEventListener('click', toggleOrient);
   $('btnSettings').addEventListener('click', openSheet);
   $('sheetClose').addEventListener('click', closeSheet);
   $('backdrop').addEventListener('click', closeSheet);
@@ -1337,6 +1482,7 @@
         view.cy += (ty - view.cy) * a;
       }
     }
+    updateOrientation(dt);
     render(now);
     updateTelemetry(now);
     requestAnimationFrame(loop);
@@ -1350,6 +1496,9 @@
   updateHeader();
   applyCollapse();
   applyTheme();
+  updateCompassUI();
+  syncFollowBtn();
+  setNeedle(mapRotDeg);
   fitRoute();
   updateBadge();
   startGps();
@@ -1365,19 +1514,22 @@
   window.flightApp = {
     toggleSim: function (on) { setSim(on == null ? !sim.on : on); },
     setView: function (lat, lon, k) {
-      follow = false; $('btnFollow').classList.remove('follow-on');
+      follow = false; userPanned = true; syncFollowBtn();
       if (lat != null && lon != null) centerOn(lat, lon);
       if (k) view.scale = 360 * k;
     },
     setZoom: function (k) { view.scale = clamp(360 * k, MIN_SCALE, MAX_SCALE); }, 
     toggleCollapse: function (v) { setCollapsed(v == null ? !collapsed : v); },
+    setOrient: function (v, silent) { setOrient(v, silent); },
+    toggleOrient: function () { toggleOrient(); },
+    setFollow: function (v) { setFollow(v); if (follow) { var p = activePos(); if (p) centerOn(p.lat, p.lon); } },
     // 검증용 GPS 주입 (실제 onGpsPos와 같은 경로). null을 넣으면 실제 GPS로 복귀
     feedGps: function (fix) {
       if (!fix) {
         gps.mock = false; gps.lat = null; gps.lon = null; gps.prev = null; gps.moved = false;
         gps.status = 'waiting'; gps.speedKph = null; gps.altM = null; gps.hdg = null;
-        phaseInit = false; phasePending = null; phase = 'air';
-        updateBadge(); lastUi = 0;
+        phaseInit = false; phasePending = null; phase = 'air'; userPanned = false;
+        updateBadge(); syncFollowBtn(); lastUi = 0;
         return;
       }
       gps.mock = true;
@@ -1406,6 +1558,12 @@
         themeColorMeta: (document.querySelector('meta[name="theme-color"]') || {}).content || '',
         themeButtons: { dark: $('themeDark').getAttribute('aria-pressed'), light: $('themeLight').getAttribute('aria-pressed') },
         toastText: $('toast').textContent, toastShown: $('toast').classList.contains('show'), simOn: sim.on, simT: sim.t, capture: capture, follow: follow, collapsed: collapsed,
+        followBtnOn: $('btnFollow').classList.contains('follow-on'), followPressed: $('btnFollow').getAttribute('aria-pressed'),
+        followTitle: $('btnFollow').title, userPanned: userPanned,
+        orient: orient, orientTrack: $('btnOrient').classList.contains('track-on'), orientPressed: $('btnOrient').getAttribute('aria-pressed'),
+        orientTitle: $('btnOrient').title, needle: ($('btnOrient').querySelector('.needle') || { getAttribute: function () { return ''; } }).getAttribute('transform'),
+        mapRotDeg: mapRotDeg, mapRot: mapRot, trackHdg: trackHdg,
+        hintShown: $('hint').classList.contains('show'), hintText: $('hint').textContent,
         compactText: $('compactStat').textContent, compactFlight: $('compactFlight').textContent, compactRoute: $('compactRoute').textContent,
         cardHeight: Math.round($('card').getBoundingClientRect().height),
         view: { cx: view.cx, cy: view.cy, scale: view.scale },
@@ -1418,7 +1576,9 @@
         altMText: $('valAltM').textContent, hdgText: $('valHdg').textContent, pctText: $('valPct').textContent,
         routeKm: route.totalKm, landPolygons: landPaths.length,
         roadChains: roadChainCount, roadTiles: { mv: roadTiles.mv.length, ur: roadTiles.ur.length, nt: roadTiles.nt.length, je: roadTiles.je.length },
-        greenPolygons: greenPolys.length, places: PLACES.length, towns: TOWNS.length, zoomK: view.scale / 360
+        greenPolygons: greenPolys.length, places: PLACES.length, towns: TOWNS.length, zoomK: view.scale / 360,
+        pos: (function () { var p = activePos(); return p ? { lat: p.lat, lon: p.lon, hdg: p.hdg, speedKph: p.speedKph, src: p.src } : null; })(),
+        posScreen: (function () { var p = activePos(); if (!p) return null; var s = toScreen(p.lat, p.lon); return [s[0], s[1]]; })()
       };
     }
   };
