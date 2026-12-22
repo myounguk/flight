@@ -195,6 +195,10 @@
   .ap-btn:active { background: rgba(20,44,68,.9); }
   .ap-btn .ap-iata { font-size: 22px; font-weight: 800; letter-spacing: .04em; line-height: 1.15; }
   .ap-btn .ap-name { font-size: 11.5px; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* + 새 노선 초안에서 아직 고르지 않은 칸: 흐린 placeholder 느낌 */
+  .ap-btn.is-empty { border-style: dashed; }
+  .ap-btn.is-empty .ap-iata { color: #5c7890; font-weight: 700; }
+  .ap-btn.is-empty .ap-name { color: #5c7890; }
   .swap-btn { appearance: none; width: 44px; height: 44px; border-radius: 50%; border: 1px solid rgba(160,205,245,.2);
     background: rgba(46,143,230,.2); color: var(--accent-2); font-size: 18px; cursor: pointer; }
   .save-btn { appearance: none; width: 100%; height: 52px; border-radius: 16px; border: none; cursor: pointer;
@@ -310,6 +314,8 @@
   body.theme-light .input::placeholder { color: #94a3b8; }
   body.theme-light .ap-btn { border-color: rgba(148,163,184,.45); background: #ffffff; }
   body.theme-light .ap-btn:active { background: #e2e8f0; }
+  body.theme-light .ap-btn.is-empty .ap-iata,
+  body.theme-light .ap-btn.is-empty .ap-name { color: #94a3b8; }
   body.theme-light .swap-btn { border-color: rgba(37,99,235,.3); background: rgba(37,99,235,.1); color: #1d4ed8; }
   body.theme-light .seg { background: #f1f5f9; border-color: rgba(148,163,184,.4); }
   body.theme-light .seg-btn[aria-pressed="true"] { background: #2563eb; border-color: #2563eb; color: #ffffff; }
@@ -470,6 +476,6 @@
 </section>
 
 <script src="./mapdata.js?v=13"></script>
-<script src="./app.js?v=14"></script>
+<script src="./app.js?v=15"></script>
 </body>
 </html>

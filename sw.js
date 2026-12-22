@@ -1,12 +1,13 @@
 /* Flight Tracker — offline-first service worker.
    모든 자원을 설치 시 사전 캐시하고, 네트워크가 없어도 캐시만으로 동작한다.
-   v14: 항공편 설정 시트 노선 섹션에 '+ 새 노선' 버튼 추가 — 출발 공항 선택 → 도착 공항 선택 연속 흐름 · app.js?v=14 캐시 버스팅,
+   v15: '+ 새 노선' 탭 시 출발·도착 칸을 빈 초안(--- / 출발·도착 공항 선택)으로 즉시 비우고, 출발 선택 시 왼쪽 칸만 채움 ·
+        덜 찬 초안으로 저장하면 방어 토스트 · app.js?v=15 캐시 버스팅,
         앱 셸(index.html·app.js)은 네트워크 우선 → 온라인에서는 항상 최신 파일, 오프라인은 캐시 폴백. */
-const CACHE = 'flight-tracker-v14';
+const CACHE = 'flight-tracker-v15';
 const ASSETS = [
   './',
   './index.html',
-  './app.js?v=14',
+  './app.js?v=15',
   './mapdata.js?v=13',
   './manifest.json',
   './icon.svg',

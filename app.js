@@ -257,6 +257,9 @@
   var pickerFor = 'from';
   var pickerFlow = 'single';   // 'single': 출발/도착 개별 수정 · 'new': + 새 노선 (출발 → 도착 연속 선택)
   var newRouteFrom = null;     // 새 노선 흐름에서 먼저 고른 출발 공항 코드
+  // '+ 새 노선' 초안 상태: null이면 저장된 설정(settings)을 직접 편집,
+  // 객체면 { from: 코드|null, to: 코드|null } 로 시트의 출발·도착 칸만 편집하고 저장 시 반영한다.
+  var draft = null;
 
   /* ------------------------------------------------------------------ *
    *  지도 색상 팔레트 (다크 / 라이트)
@@ -1219,9 +1222,11 @@
     });
     box.appendChild(newRouteButton());
   }
-  // + 새 노선: 출발 공항 선택 → 도착 공항 선택으로 이어지는 연속 흐름
+  // + 새 노선: 출발·도착 칸을 빈 초안 상태로 비우고 출발 공항 선택 → 도착 공항 선택으로 이어지는 연속 흐름
   function startNewRoute() {
+    draft = { from: null, to: null };
     pickerFlow = 'new'; newRouteFrom = null;
+    renderRouteSlots();
     openPicker('from');
   }
   function updatePickerHead() {
@@ -1271,16 +1276,29 @@
     showToast(favLabel(fav) + ' 삭제됨');
   }
 
+  // 시트의 출발·도착 칸 표시: 초안(draft)이 있으면 초안 값을, 없으면 저장된 설정 값을 보여준다.
+  // 초안에서 아직 고르지 않은 칸은 코드 '---' 와 흐린 안내문구(placeholder)로 표시한다.
+  function renderRouteSlots() {
+    var f = draft ? (draft.from ? AP_BY_CODE[draft.from] : null) : fromAp();
+    var t = draft ? (draft.to ? AP_BY_CODE[draft.to] : null) : toAp();
+    $('fromIata').textContent = f ? f.iata : '---';
+    $('fromName').textContent = f ? f.name : '출발 공항 선택';
+    $('toIata').textContent = t ? t.iata : '---';
+    $('toName').textContent = t ? t.name : '도착 공항 선택';
+    $('pickFrom').classList.toggle('is-empty', !f);
+    $('pickTo').classList.toggle('is-empty', !t);
+  }
   function renderSettings() {
-    var f = fromAp(), t = toAp();
     $('inFlight').value = settings.flight;
     $('inMemo').value = settings.memo;
-    $('fromIata').textContent = f.iata; $('fromName').textContent = f.name;
-    $('toIata').textContent = t.iata; $('toName').textContent = t.name;
+    renderRouteSlots();
     renderFavorites();
   }
   function openSheet() { renderSettings(); $('sheet').classList.add('show'); $('backdrop').classList.add('show'); }
-  function closeSheet() { $('sheet').classList.remove('show'); $('backdrop').classList.remove('show'); $('inFlight').blur(); $('inMemo').blur(); }
+  function closeSheet() {
+    $('sheet').classList.remove('show'); $('backdrop').classList.remove('show'); $('inFlight').blur(); $('inMemo').blur();
+    draft = null; // 저장하지 않은 초안은 버리고 다음에 열 때 저장된 설정을 보여준다
+  }
 
   function onRouteChange() {
     if (settings.from === settings.to) return;
@@ -1310,7 +1328,8 @@
       any = true;
       var h = document.createElement('div'); h.className = 'picker-group'; h.textContent = g[1]; list.appendChild(h);
       items.forEach(function (a) {
-        var cur = pickerFlow === 'new' ? null : (pickerFor === 'from' ? settings.from : settings.to);
+        var curCode = draft ? (pickerFor === 'from' ? draft.from : draft.to) : (pickerFor === 'from' ? settings.from : settings.to);
+        var cur = pickerFlow === 'new' ? null : curCode;
         var b = document.createElement('button'); b.type = 'button'; b.className = 'ap-row' + (a.iata === cur ? ' sel' : '');
         b.innerHTML = '<span class="code"></span><span class="nm"><b></b><small></small></span><span class="chk"></span>';
         b.querySelector('.code').textContent = a.iata;
@@ -1341,8 +1360,10 @@
   function applyPick(code) {
     if (pickerFlow === 'new') {
       if (pickerFor === 'from') {
-        // 출발 공항 선택 → 같은 피커에서 도착 공항 선택으로 이어짐
-        newRouteFrom = code; pickerFor = 'to';
+        // 출발 공항 선택 → 왼쪽 칸만 즉시 채우고, 같은 피커에서 도착 공항 선택으로 이어짐
+        newRouteFrom = code;
+        if (draft) { draft.from = code; renderRouteSlots(); }
+        pickerFor = 'to';
         $('pickerSearch').value = '';
         updatePickerHead(); renderPicker();
         $('pickerList').scrollTop = 0;
@@ -1352,12 +1373,21 @@
         showToast('출발 공항과 다른 공항을 선택해 주세요');
         return;
       }
-      settings.from = newRouteFrom; settings.to = code;
+      // 도착 공항 선택 → 오른쪽 칸을 채우고 피커를 닫는다. 설정 반영은 '저장'을 누를 때.
+      if (draft) draft.to = code;
       pickerFlow = 'single'; newRouteFrom = null;
       closePicker();
-      renderSettings();
-      onRouteChange();
-      showToast('새 노선 ' + settings.from + ' → ' + settings.to + ' · 저장을 누르면 즐겨찾기에 등록돼요');
+      renderRouteSlots();
+      showToast('새 노선 ' + draft.from + ' → ' + draft.to + ' · 저장을 누르면 즐겨찾기에 등록돼요');
+      return;
+    }
+    if (draft) {
+      // 초안 상태에서 출발/도착 칸을 직접 탭해 한쪽만 바꾸는 경우
+      var other = pickerFor === 'from' ? draft.to : draft.from;
+      if (code === other) { showToast('출발 공항과 다른 공항을 선택해 주세요'); return; }
+      if (pickerFor === 'from') draft.from = code; else draft.to = code;
+      closePicker();
+      renderRouteSlots();
       return;
     }
     var prevFrom = settings.from, prevTo = settings.to;
@@ -1494,10 +1524,18 @@
   $('themeDark').addEventListener('click', function () { setTheme('dark'); });
   $('themeLight').addEventListener('click', function () { setTheme('light'); });
   $('btnSave').addEventListener('click', function () {
+    // '+ 새 노선' 초안이 덜 찼으면 저장을 막고 안내 (기존 저장 설정은 그대로 둔다)
+    if (draft && (!draft.from || !draft.to)) {
+      showToast('출발·도착 공항을 모두 선택해 주세요');
+      return;
+    }
+    var routeChanged = !!draft && (draft.from !== settings.from || draft.to !== settings.to);
+    if (draft) { settings.from = draft.from; settings.to = draft.to; draft = null; }
     // 입력칸 값을 설정에 반영해 저장하고, 같은 노선을 자주 가는 노선에 자동 등록
     settings.flight = String($('inFlight').value || '').trim().toUpperCase().replace(/\s+/g, '');
     settings.memo = String($('inMemo').value || '');
     saveSettings();
+    if (routeChanged) onRouteChange();
     updateHeader();
     addFavorite(settings.flight, settings.from, settings.to);
     var b = $('btnSave'); b.textContent = '저장됨 ✓';
@@ -1514,6 +1552,7 @@
   $('pickFrom').addEventListener('click', function () { pickerFlow = 'single'; newRouteFrom = null; openPicker('from'); });
   $('pickTo').addEventListener('click', function () { pickerFlow = 'single'; newRouteFrom = null; openPicker('to'); });
   $('btnSwap').addEventListener('click', function () {
+    if (draft) { var d = draft.from; draft.from = draft.to; draft.to = d; renderRouteSlots(); return; }
     var a = settings.from; settings.from = settings.to; settings.to = a;
     renderSettings(); onRouteChange();
   });
@@ -1614,7 +1653,8 @@
     favorites: function () { return favorites.map(favLabel); },
     pickerState: function () {
       return { open: $('picker').classList.contains('show'), flow: pickerFlow, for: pickerFor, newFrom: newRouteFrom,
-        title: $('pickerTitle').textContent, sub: ($('pickerSub') || {}).textContent || '' };
+        title: $('pickerTitle').textContent, sub: ($('pickerSub') || {}).textContent || '',
+        draft: draft ? { from: draft.from, to: draft.to } : null };
     },
     state: function () {
       return {
