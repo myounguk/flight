@@ -1,13 +1,14 @@
 /* Flight Tracker — offline-first service worker.
    모든 자원을 설치 시 사전 캐시하고, 네트워크가 없어도 캐시만으로 동작한다.
-   v12: app.js?v=12 캐시 버스팅(index.html과 app.js 버전 불일치 방지) · 보홀(TAG)·세부(CEB)·발리(DPS) 공항 추가,
+   v13: 앱 셸 app.js?v=13 · mapdata.js?v=13 캐시 버스팅 · 내장 해안선을 전 세계(아시아·태평양·발리·호주)로 확장,
+        최소 축소 한계를 화면 크기에 맞춰 보정(지도가 빈 허공에 뜨지 않음),
         앱 셸(index.html·app.js)은 네트워크 우선 → 온라인에서는 항상 최신 파일, 오프라인은 캐시 폴백. */
-const CACHE = 'flight-tracker-v12';
+const CACHE = 'flight-tracker-v13';
 const ASSETS = [
   './',
   './index.html',
-  './app.js?v=12',
-  './mapdata.js',
+  './app.js?v=13',
+  './mapdata.js?v=13',
   './manifest.json',
   './icon.svg',
   './icon-192.png',

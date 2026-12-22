@@ -222,7 +222,11 @@
   var toastTimer = 0;
 
   var view = { cx: 0, cy: 0, scale: 360 * 48 };
-  var MIN_SCALE = 360 * 4.2, MAX_SCALE = 360 * 900, FOLLOW_K = 62; // FOLLOW_K: 1도 = 62px
+  var MIN_SCALE_K = 3.2, MAX_SCALE = 360 * 900, FOLLOW_K = 62; // FOLLOW_K: 1도 = 62px
+  // 최소 축소 한계: 화면보다 작게 세계를 그리지 않는다(가로·세로 모두 채움).
+  // 휴대폰(390×844)에서는 k=3.2로 동아시아·동남아·호주·태평양이 한 화면에 들어오고,
+  // 넓은 화면에서는 화면 폭/높이에 맞춰 한계가 올라가 빈 바깥 영역이 보이지 않는다.
+  function minScale() { return Math.max(360 * MIN_SCALE_K, W, H); }
   var follow = true;
   var userPanned = false; // 사용자가 지도를 직접 끌었는지 (첫 GPS 수신 때 강제 재중앙 방지)
 
@@ -316,18 +320,25 @@
   }
 
   // 육지 폴리곤을 월드 좌표 Path2D로 미리 만들어 둔다
+  // LAND 항목 형식: ① 링 하나 [[lon,lat],...] ② 외곽링 + 구멍(호수) 링 목록 [[[lon,lat],...], ...]
   var landPaths = [];
   (function buildLand() {
     for (var i = 0; i < LAND.length; i++) {
-      var poly = LAND[i]; if (!poly || poly.length < 3) continue;
-      var p = new Path2D(), minx = 2, maxx = -1, miny = 2, maxy = -1;
-      for (var j = 0; j < poly.length; j++) {
-        var x = mercX(poly[j][0]), y = mercY(poly[j][1]);
-        if (x < minx) minx = x; if (x > maxx) maxx = x; if (y < miny) miny = y; if (y > maxy) maxy = y;
-        if (j === 0) p.moveTo(x, y); else p.lineTo(x, y);
+      var poly = LAND[i]; if (!poly || !poly.length || !poly[0]) continue;
+      var rings = (typeof poly[0][0] === 'number') ? [poly] : poly;
+      var p = new Path2D(), minx = 2, maxx = -1, miny = 2, maxy = -1, pts = 0;
+      for (var r = 0; r < rings.length; r++) {
+        var ring = rings[r]; if (!ring || ring.length < 3) continue;
+        pts += ring.length;
+        for (var j = 0; j < ring.length; j++) {
+          var x = mercX(ring[j][0]), y = mercY(ring[j][1]);
+          if (x < minx) minx = x; if (x > maxx) maxx = x; if (y < miny) miny = y; if (y > maxy) maxy = y;
+          if (j === 0) p.moveTo(x, y); else p.lineTo(x, y);
+        }
+        p.closePath();
       }
-      p.closePath();
-      landPaths.push({ path: p, minx: minx, maxx: maxx, miny: miny, maxy: maxy });
+      if (pts < 3) continue;
+      landPaths.push({ path: p, minx: minx, maxx: maxx, miny: miny, maxy: maxy, holes: rings.length > 1 });
     }
   })();
 
@@ -437,7 +448,7 @@
     var dx = Math.max(Math.abs(bx - ax), 0.02), dy = Math.max(Math.abs(by - ay), 0.02);
     var availW = W - 90, availH = Math.max(220, H - 400);
     var k = Math.min(availW / (dx * 360), availH / (dy * 360));
-    k = clamp(k, MIN_SCALE / 360, 360); // 경로가 짧아도 과하게 확대하지 않음
+    k = clamp(k, minScale() / 360, 360); // 경로가 짧아도 과하게 확대하지 않음
     view.scale = k * 360;
     view.cx = (ax + bx) / 2;
     view.cy = (ay + by) / 2 - (capture ? 0 : (availH > 0 ? 55 : 0)) / view.scale;
@@ -574,7 +585,7 @@
     for (i = 0; i < landPaths.length; i++) {
       var L = landPaths[i];
       if (L.maxx < x0 || L.minx > x1 || L.maxy < y0 || L.miny > y1) continue;
-      ctx.fill(L.path);
+      ctx.fill(L.path, 'evenodd');
     }
     ctx.lineJoin = 'round';
     ctx.strokeStyle = PAL.landStroke; ctx.lineWidth = (theme === 'light' ? 1.25 : 1.1) / view.scale;
@@ -1327,7 +1338,7 @@
   var dragMoved = 0, downAt = 0, pinchDist = 0;
 
   function zoomAt(px, py, factor) {
-    var ns = clamp(view.scale * factor, MIN_SCALE, MAX_SCALE);
+    var ns = clamp(view.scale * factor, minScale(), MAX_SCALE);
     if (follow) { view.scale = ns; return; }
     var w = screenToWorld(px, py);
     view.scale = ns;
@@ -1514,7 +1525,7 @@
       if (lat != null && lon != null) centerOn(lat, lon);
       if (k) view.scale = 360 * k;
     },
-    setZoom: function (k) { view.scale = clamp(360 * k, MIN_SCALE, MAX_SCALE); }, 
+    setZoom: function (k) { view.scale = clamp(360 * k, minScale(), MAX_SCALE); }, 
     toggleCollapse: function (v) { setCollapsed(v == null ? !collapsed : v); },
     setOrient: function (v, silent) { setOrient(v, silent); },
     toggleOrient: function () { toggleOrient(); },
