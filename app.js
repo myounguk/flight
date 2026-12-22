@@ -147,8 +147,10 @@
     var s = {};
     try { s = JSON.parse(localStorage.getItem(STORE_KEY) || '{}') || {}; } catch (e) { s = {}; }
     var out = Object.assign({}, DEFAULTS, s);
-    if (!AP_BY_CODE[out.from]) out.from = DEFAULTS.from;
-    if (!AP_BY_CODE[out.to]) out.to = DEFAULTS.to;
+    // 노선 없음(GPS 전용) 모드: from·to가 모두 빈 문자열이면 노선 없이 내 위치만 보는 상태로 저장·유지한다.
+    // 한쪽만 비었거나 모르는 코드면 기본 노선(CJU → GMP)으로 되돌린다.
+    if (out.from === '' && out.to === '') { out.from = ''; out.to = ''; }
+    else if (!AP_BY_CODE[out.from] || !AP_BY_CODE[out.to]) { out.from = DEFAULTS.from; out.to = DEFAULTS.to; }
     out.flight = String(out.flight || '');
     out.memo = String(out.memo || '');
     return out;
@@ -435,9 +437,13 @@
 
   function fromAp() { return AP_BY_CODE[settings.from]; }
   function toAp() { return AP_BY_CODE[settings.to]; }
+  // 노선 없음(GPS 전용) 모드 여부 — 출발·도착이 모두 비어 있을 때
+  function noRoute() { return settings.from === '' && settings.to === ''; }
+  function hasRoute() { return !!(AP_BY_CODE[settings.from] && AP_BY_CODE[settings.to]); }
 
   function buildRoute() {
     var a = fromAp(), b = toAp();
+    if (!a || !b) { route.from = null; route.to = null; route.totalKm = 0; route.pts = []; return; }
     route.from = a; route.to = b;
     route.totalKm = haversineKm(a, b);
     route.pts = [];
@@ -449,6 +455,8 @@
 
   function fitRoute() {
     var a = fromAp(), b = toAp();
+    // 노선이 없으면 대한민국 중심을 기본 화면으로 잡는다(GPS가 들어오면 추적 위치로 이동).
+    if (!a || !b) { view.scale = 360 * FOLLOW_K; centerOn(36.2, 127.7); return; }
     var ax = mercX(a.lon), bx = mercX(b.lon), ay = mercY(a.lat), by = mercY(b.lat);
     var dx = Math.max(Math.abs(bx - ax), 0.02), dy = Math.max(Math.abs(by - ay), 0.02);
     var availW = W - 90, availH = Math.max(220, H - 400);
@@ -668,21 +676,23 @@
     var boxes = [];
     // 공항 마커·코드 라벨 자리를 먼저 선점해, 지명이 공항 이름을 가리지 않게 한다.
     var fromA = fromAp(), toA = toAp();
-    for (i = 0; i < 2; i++) {
-      var apS = i === 0 ? fromA : toA;
-      var apP = toScreen(apS.lat, apS.lon);
-      if (!inView(apP[0], apP[1], 40)) continue;
-      ctx.font = '800 14px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif';
-      var aw1 = ctx.measureText(apS.iata).width;
-      ctx.font = '600 11px ' + '-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic",sans-serif';
-      var aw2 = ctx.measureText(apS.city).width;
-      boxes.push([apP[0] - 14, apP[1] - 15, apP[0] + 14 + Math.max(aw1, aw2), apP[1] + 19]);
+    if (fromA && toA) {
+      for (i = 0; i < 2; i++) {
+        var apS = i === 0 ? fromA : toA;
+        var apP = toScreen(apS.lat, apS.lon);
+        if (!inView(apP[0], apP[1], 40)) continue;
+        ctx.font = '800 14px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif';
+        var aw1 = ctx.measureText(apS.iata).width;
+        ctx.font = '600 11px ' + '-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic",sans-serif';
+        var aw2 = ctx.measureText(apS.city).width;
+        boxes.push([apP[0] - 14, apP[1] - 15, apP[0] + 14 + Math.max(aw1, aw2), apP[1] + 19]);
+      }
     }
     if (k >= 22) {
       ctx.font = '600 9.5px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif';
       for (i = 0; i < AIRPORTS.length; i++) {
         var apX = AIRPORTS[i];
-        if (apX.iata === fromA.iata || apX.iata === toA.iata) continue;
+        if ((fromA && apX.iata === fromA.iata) || (toA && apX.iata === toA.iata)) continue;
         var apXP = toScreen(apX.lat, apX.lon);
         if (!inView(apXP[0], apXP[1], 20)) continue;
         boxes.push([apXP[0] - 3, apXP[1] - 6, apXP[0] + 9 + ctx.measureText(apX.iata).width, apXP[1] + 7]);
@@ -759,13 +769,13 @@
       }
     }
 
-    // 공항 마커
+    // 공항 마커 (노선 없음 모드에서는 출발/도착 핀 없이 배경 공항 점만 유지)
     var from = fromAp(), to = toAp();
     for (i = 0; i < AIRPORTS.length; i++) {
       var a = AIRPORTS[i];
       var sp = toScreen(a.lat, a.lon);
       if (!inView(sp[0], sp[1], 20)) continue;
-      var sel = a.iata === from.iata || a.iata === to.iata;
+      var sel = !!((from && a.iata === from.iata) || (to && a.iata === to.iata));
       if (!sel) {
         ctx.beginPath(); ctx.arc(sp[0], sp[1], Math.max(2.2, Math.min(3.2, k * 0.06)), 0, Math.PI * 2);
         ctx.fillStyle = PAL.apDot; ctx.fill();
@@ -777,7 +787,7 @@
         }
       }
     }
-    for (i = 0; i < 2; i++) {
+    if (from && to) for (i = 0; i < 2; i++) {
       var aa = i === 0 ? from : to;
       var ss = toScreen(aa.lat, aa.lon);
       if (!inView(ss[0], ss[1], 40)) continue;
@@ -896,7 +906,7 @@
   }
 
   function progressOf(pos) {
-    if (!pos || !route.totalKm) return 0;
+    if (!pos || !route.totalKm || !route.to) return 0;
     var rem = haversineKm(pos, route.to);
     return clamp((route.totalKm - rem) / route.totalKm * 100, 0, 100);
   }
@@ -915,8 +925,18 @@
   var lastUi = 0;
   function updateHeader() {
     var f = fromAp(), t = toAp();
-    $('flightNo').textContent = settings.flight || 'FLIGHT';
-    $('routeCode').innerHTML = f.iata + '<span>→</span>' + t.iata;
+    var gpsOnly = noRoute();
+    $('card').classList.toggle('gps-only', gpsOnly);
+    if (gpsOnly) {
+      // 노선 없음 모드: 노선 문구·진행률 대신 LIVE GPS / 현재 위치 추적 중
+      $('flightNo').textContent = 'LIVE GPS';
+      $('routeCode').textContent = '현재 위치 추적 중';
+      $('routeCode').classList.add('gps-now');
+    } else {
+      $('flightNo').textContent = settings.flight || 'FLIGHT';
+      $('routeCode').innerHTML = f.iata + '<span>→</span>' + t.iata;
+      $('routeCode').classList.remove('gps-now');
+    }
     $('cardMeta').textContent = settings.memo || '';
     $('cardTip').textContent = '';
     $('cardTip').classList.remove('show');
@@ -925,6 +945,13 @@
 
   /* 접힌 상태의 한 줄 요약: 편명·노선 / 남은시간·속도 */
   function updateCompact() {
+    if (noRoute()) {
+      $('compactFlight').textContent = 'LIVE GPS';
+      $('compactRoute').textContent = '현재 위치 추적 중';
+      var spdOnly = $('valSpeed').textContent;
+      $('compactStat').textContent = (spdOnly && spdOnly !== '---') ? spdOnly + ' KPH' : '---';
+      return;
+    }
     var f = fromAp(), t = toAp();
     $('compactFlight').textContent = settings.flight || 'FLIGHT';
     $('compactRoute').innerHTML = f.iata + '<span>→</span>' + t.iata;
@@ -967,9 +994,9 @@
     var msg = '';
     if (!sim.on) {
       if (gps.status === 'live') msg = '';
-      else if (gps.status === 'denied') msg = '위치 권한을 허용하면 실제 GPS로 추적해요 · ✈️ 미리보기로 먼저 볼 수 있어요';
-      else if (gps.status === 'unavailable' || gps.status === 'unsupported') msg = '이 기기에서 GPS를 쓸 수 없어요 · ✈️ 미리보기로 화면을 볼 수 있어요';
-      else msg = 'GPS 위치를 받는 중… ✈️ 비행 미리보기로 먼저 볼 수 있어요';
+      else if (gps.status === 'denied') msg = noRoute() ? '위치 권한을 허용하면 실제 GPS로 내 위치를 추적해요' : '위치 권한을 허용하면 실제 GPS로 추적해요 · ✈️ 미리보기로 먼저 볼 수 있어요';
+      else if (gps.status === 'unavailable' || gps.status === 'unsupported') msg = noRoute() ? '이 기기에서 GPS를 쓸 수 없어요' : '이 기기에서 GPS를 쓸 수 없어요 · ✈️ 미리보기로 화면을 볼 수 있어요';
+      else msg = noRoute() ? 'GPS 위치를 받는 중…' : 'GPS 위치를 받는 중… ✈️ 비행 미리보기로 먼저 볼 수 있어요';
     }
     if (msg) { hint.textContent = msg; hint.classList.add('show'); } else hint.classList.remove('show');
   }
@@ -978,20 +1005,21 @@
     if (now - lastUi < 120) return;
     lastUi = now;
     var pos = activePos();
+    var gpsOnly = noRoute();
     if (!pos) {
-      $('valRemain').textContent = '----';
-      $('valEta').textContent = '----';
+      if (!gpsOnly) {
+        $('valRemain').textContent = '----';
+        $('valEta').textContent = '----';
+        $('valPct').textContent = '0%';
+        $('progBar').style.width = '0%';
+      }
       $('valSpeed').textContent = '---';
       $('valAlt').textContent = '----';
       $('valAltM').textContent = '';
       $('valHdg').textContent = '---°';
-      $('valPct').textContent = '0%';
-      $('progBar').style.width = '0%';
       updateCompact();
       return;
     }
-    var remaining = haversineKm(pos, route.to);
-    var prog = progressOf(pos);
     var spd = (pos.speedKph != null && isFinite(pos.speedKph)) ? pos.speedKph : null;
 
     $('valSpeed').textContent = spd != null ? fmtInt(spd) : '---';
@@ -1008,17 +1036,21 @@
     } else {
       $('valHdg').textContent = '---°';
     }
-    $('progBar').style.width = prog.toFixed(1) + '%';
-    $('valPct').textContent = Math.round(prog) + '%';
+    if (!gpsOnly) {
+      var remaining = haversineKm(pos, route.to);
+      var prog = progressOf(pos);
+      $('progBar').style.width = prog.toFixed(1) + '%';
+      $('valPct').textContent = Math.round(prog) + '%';
 
-    if (spd != null && spd > 8 && remaining < 9000) {
-      var hrs = remaining / spd;
-      $('valRemain').textContent = fmtDur(hrs * 60);
-      var eta = new Date(Date.now() + hrs * 3600 * 1000);
-      $('valEta').textContent = pad2(eta.getHours()) + ':' + pad2(eta.getMinutes());
-    } else {
-      $('valRemain').textContent = '----';
-      $('valEta').textContent = '----';
+      if (spd != null && spd > 8 && remaining < 9000) {
+        var hrs = remaining / spd;
+        $('valRemain').textContent = fmtDur(hrs * 60);
+        var eta = new Date(Date.now() + hrs * 3600 * 1000);
+        $('valEta').textContent = pad2(eta.getHours()) + ':' + pad2(eta.getMinutes());
+      } else {
+        $('valRemain').textContent = '----';
+        $('valEta').textContent = '----';
+      }
     }
     updateCompact();
   }
@@ -1097,9 +1129,17 @@
   }
 
   function setSim(on) {
+    var btn = $('btnSim');
+    // 노선이 없는(GPS 전용) 상태에서는 미리보기를 켤 수 없다 — 안내 토스트 후 토글 OFF 유지
+    if (on && noRoute()) {
+      sim.on = false;
+      btn.classList.remove('sim-on');
+      btn.setAttribute('aria-pressed', 'false');
+      showToast('먼저 설정에서 노선을 선택해 주세요');
+      return;
+    }
     sim.on = !!on;
     sim.t = 0.34;
-    var btn = $('btnSim');
     btn.classList.toggle('sim-on', sim.on);
     btn.setAttribute('aria-pressed', sim.on ? 'true' : 'false');
     if (sim.on) {
@@ -1185,6 +1225,7 @@
     toastTimer = setTimeout(function () { t.classList.remove('show'); }, 1800);
   }
   function toggleQuickRoute() {
+    draft = null;
     if (settings.from === 'CJU' && settings.to === 'GMP') { settings.from = 'GMP'; settings.to = 'CJU'; }
     else { settings.from = 'CJU'; settings.to = 'GMP'; }
     renderSettings(); onRouteChange();
@@ -1194,6 +1235,26 @@
     nb.setAttribute('aria-label', '새 노선 추가'); nb.textContent = '+ 새 노선';
     nb.addEventListener('click', startNewRoute);
     return nb;
+  }
+  // 노선 지우기: 출발·도착 두 칸을 빈 초안으로 비운다. 시트에서 '저장'을 누르면 노선 없이 내 위치(GPS)만 보는 모드가 된다.
+  function clearRouteDraft() {
+    draft = { from: null, to: null };
+    pickerFlow = 'single'; newRouteFrom = null;
+    if ($('picker').classList.contains('show')) closePicker();
+    renderRouteSlots();
+    showToast('노선을 비웠어요 · 저장을 누르면 내 위치(GPS)만 보여요');
+  }
+  function clearRouteButton() {
+    var cb = document.createElement('button'); cb.type = 'button'; cb.className = 'chip-clear'; cb.id = 'btnClearRoute';
+    cb.setAttribute('aria-label', '노선 지우기'); cb.textContent = '노선 지우기';
+    cb.addEventListener('click', clearRouteDraft);
+    return cb;
+  }
+  // 칩 줄 끝 버튼: + 새 노선(항상) + 노선 지우기(보여줄 노선이 있을 때만)
+  function appendRouteButtons(box) {
+    box.appendChild(newRouteButton());
+    var showClear = draft ? !!(draft.from || draft.to) : hasRoute();
+    if (showClear) box.appendChild(clearRouteButton());
   }
   function renderFavorites() {
     var box = $('favChips'); if (!box) return;
@@ -1205,7 +1266,7 @@
       q.textContent = 'CJU ⇄ GMP 자주 쓰는 노선';
       q.addEventListener('click', toggleQuickRoute);
       box.appendChild(q);
-      box.appendChild(newRouteButton());
+      appendRouteButtons(box);
       return;
     }
     if (hint) hint.style.display = 'none';
@@ -1220,7 +1281,7 @@
       del.addEventListener('click', function (ev) { ev.stopPropagation(); removeFavorite(idx); });
       chip.appendChild(apply); chip.appendChild(del); box.appendChild(chip);
     });
-    box.appendChild(newRouteButton());
+    appendRouteButtons(box);
   }
   // + 새 노선: 출발·도착 칸을 빈 초안 상태로 비우고 출발 공항 선택 → 도착 공항 선택으로 이어지는 연속 흐름
   function startNewRoute() {
@@ -1260,6 +1321,7 @@
   }
   function applyFavorite(idx) {
     var fav = favorites[idx]; if (!fav) return;
+    draft = null;
     settings.flight = fav.flight || '';
     settings.from = fav.from; settings.to = fav.to;
     saveSettings();
@@ -1278,6 +1340,7 @@
 
   // 시트의 출발·도착 칸 표시: 초안(draft)이 있으면 초안 값을, 없으면 저장된 설정 값을 보여준다.
   // 초안에서 아직 고르지 않은 칸은 코드 '---' 와 흐린 안내문구(placeholder)로 표시한다.
+  // 칩 줄(+ 새 노선 / 노선 지우기)도 초안·노선 상태에 맞게 함께 다시 그린다.
   function renderRouteSlots() {
     var f = draft ? (draft.from ? AP_BY_CODE[draft.from] : null) : fromAp();
     var t = draft ? (draft.to ? AP_BY_CODE[draft.to] : null) : toAp();
@@ -1287,12 +1350,12 @@
     $('toName').textContent = t ? t.name : '도착 공항 선택';
     $('pickFrom').classList.toggle('is-empty', !f);
     $('pickTo').classList.toggle('is-empty', !t);
+    renderFavorites();
   }
   function renderSettings() {
     $('inFlight').value = settings.flight;
     $('inMemo').value = settings.memo;
     renderRouteSlots();
-    renderFavorites();
   }
   function openSheet() { renderSettings(); $('sheet').classList.add('show'); $('backdrop').classList.add('show'); }
   function closeSheet() {
@@ -1301,14 +1364,37 @@
   }
 
   function onRouteChange() {
-    if (settings.from === settings.to) return;
+    if (settings.from === settings.to && settings.from !== '') return;
+    var wasNoRoute = route.pts.length === 0;
     saveSettings();
+    if (noRoute()) {
+      // 노선 없음(GPS 전용) 모드: 경로·진행률·핀 없이 내 위치만 따라간다.
+      if (sim.on) {
+        sim.on = false;
+        var sb = $('btnSim'); sb.classList.remove('sim-on'); sb.setAttribute('aria-pressed', 'false');
+      }
+      route.from = null; route.to = null; route.totalKm = 0; route.pts = [];
+      follow = true; userPanned = false;
+      if (gps.lat != null) {
+        if (view.scale < 360 * 20) view.scale = 360 * FOLLOW_K;
+        centerOn(gps.lat, gps.lon);
+      } else {
+        view.scale = 360 * FOLLOW_K; centerOn(36.2, 127.7);
+      }
+      syncFollowBtn();
+      updateHeader();
+      updateBadge();
+      lastUi = 0;
+      return;
+    }
     buildRoute();
     sim.t = 0.34;
     updateHeader();
     if (sim.on) { var p = gcInterp(route.from, route.to, sim.t); if (follow) centerOn(p.lat, p.lon); }
+    else if (wasNoRoute) { follow = false; fitRoute(); syncFollowBtn(); } // GPS 전용 → 노선 모드 복귀: 항로 전체가 보이게
     else if (!follow) fitRoute();
     else { /* GPS 따라가는 중이면 유지 */ }
+    updateBadge();
     lastUi = 0;
   }
 
@@ -1391,6 +1477,14 @@
       return;
     }
     var prevFrom = settings.from, prevTo = settings.to;
+    if (noRoute()) {
+      // 노선이 없을 때 칸을 직접 탭해 공항을 고르면 한쪽만 저장되지 않도록 초안에 모은다(다른 칸을 고르고 저장).
+      draft = { from: null, to: null };
+      if (pickerFor === 'from') draft.from = code; else draft.to = code;
+      closePicker();
+      renderRouteSlots();
+      return;
+    }
     if (pickerFor === 'from') {
       if (code === settings.to) settings.to = prevFrom;
       settings.from = code;
@@ -1524,21 +1618,30 @@
   $('themeDark').addEventListener('click', function () { setTheme('dark'); });
   $('themeLight').addEventListener('click', function () { setTheme('light'); });
   $('btnSave').addEventListener('click', function () {
-    // '+ 새 노선' 초안이 덜 찼으면 저장을 막고 안내 (기존 저장 설정은 그대로 둔다)
-    if (draft && (!draft.from || !draft.to)) {
-      showToast('출발·도착 공항을 모두 선택해 주세요');
-      return;
+    // '+ 새 노선' 또는 '노선 지우기' 초안 처리:
+    //  - 한쪽만 고른 불완전 초안 → 저장 막고 안내
+    //  - 두 칸 모두 빈 초안 → 노선 없이 내 위치(GPS)만 보는 모드로 저장 허용
+    var nf = settings.from, nt = settings.to;
+    if (draft) {
+      var emptyDraft = !draft.from && !draft.to;
+      if (!emptyDraft && (!draft.from || !draft.to)) {
+        showToast('출발·도착 공항을 모두 선택해 주세요');
+        return;
+      }
+      nf = emptyDraft ? '' : draft.from;
+      nt = emptyDraft ? '' : draft.to;
     }
-    var routeChanged = !!draft && (draft.from !== settings.from || draft.to !== settings.to);
-    if (draft) { settings.from = draft.from; settings.to = draft.to; draft = null; }
-    // 입력칸 값을 설정에 반영해 저장하고, 같은 노선을 자주 가는 노선에 자동 등록
+    var routeChanged = !!draft && (nf !== settings.from || nt !== settings.to);
+    if (draft) { settings.from = nf; settings.to = nt; draft = null; }
+    // 입력칸 값을 설정에 반영해 저장하고, 노선이 있으면 자주 가는 노선에 자동 등록
     settings.flight = String($('inFlight').value || '').trim().toUpperCase().replace(/\s+/g, '');
     settings.memo = String($('inMemo').value || '');
     saveSettings();
     if (routeChanged) onRouteChange();
     updateHeader();
-    addFavorite(settings.flight, settings.from, settings.to);
+    if (!noRoute()) addFavorite(settings.flight, settings.from, settings.to);
     var b = $('btnSave'); b.textContent = '저장됨 ✓';
+    if (routeChanged && noRoute()) showToast('노선 없이 내 위치(GPS)만 보기');
     setTimeout(function () { b.textContent = '저장'; closeSheet(); }, 380);
   });
   $('inFlight').addEventListener('input', function () {
@@ -1553,6 +1656,7 @@
   $('pickTo').addEventListener('click', function () { pickerFlow = 'single'; newRouteFrom = null; openPicker('to'); });
   $('btnSwap').addEventListener('click', function () {
     if (draft) { var d = draft.from; draft.from = draft.to; draft.to = d; renderRouteSlots(); return; }
+    if (noRoute()) return;
     var a = settings.from; settings.from = settings.to; settings.to = a;
     renderSettings(); onRouteChange();
   });
@@ -1664,6 +1768,15 @@
         themeButtons: { dark: $('themeDark').getAttribute('aria-pressed'), light: $('themeLight').getAttribute('aria-pressed') },
         toastText: $('toast').textContent, toastShown: $('toast').classList.contains('show'), simOn: sim.on, simT: sim.t, capture: capture, follow: follow, collapsed: collapsed,
         routeLineVisible: routeLineVisible,
+        gpsOnly: noRoute(), cardGpsOnly: $('card').classList.contains('gps-only'),
+        flightNoText: $('flightNo').textContent, routeCodeText: $('routeCode').textContent,
+        compactFlightText: $('compactFlight').textContent, compactRouteText: $('compactRoute').textContent,
+        stats2Display: getComputedStyle(document.querySelector('.stats-2')).display,
+        progressDisplay: getComputedStyle(document.querySelector('.progress-row')).display,
+        selectedPins: (fromAp() && toAp()) ? 2 : 0,
+        clearBtn: !!$('btnClearRoute'), newRouteBtn: !!$('btnNewRoute'),
+        sheetOpen: $('sheet').classList.contains('show'), pickerOpen: $('picker').classList.contains('show'),
+        fromIataText: $('fromIata').textContent, toIataText: $('toIata').textContent,
         followBtnOn: $('btnFollow').classList.contains('follow-on'), followPressed: $('btnFollow').getAttribute('aria-pressed'),
         followTitle: $('btnFollow').title, userPanned: userPanned,
         orient: orient, orientTrack: $('btnOrient').classList.contains('track-on'), orientPressed: $('btnOrient').getAttribute('aria-pressed'),

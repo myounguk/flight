@@ -236,6 +236,16 @@
     background: rgba(46,143,230,.07); color: #a6d4ff; font-family: var(--font); font-size: 12.5px; font-weight: 700;
     letter-spacing: .01em; cursor: pointer; transition: background .15s, border-color .15s; }
   .chip-new:active { background: rgba(46,143,230,.24); border-color: rgba(110,190,255,.8); }
+  .chip-clear { appearance: none; display: inline-flex; align-items: center; justify-content: center;
+    min-height: 34px; padding: 0 13px; border-radius: 999px; border: 1px solid rgba(255,160,160,.38);
+    background: rgba(255,110,110,.06); color: #ffc2c2; font-family: var(--font); font-size: 12.5px; font-weight: 700;
+    letter-spacing: .01em; cursor: pointer; transition: background .15s, border-color .15s; }
+  .chip-clear:active { background: rgba(255,110,110,.2); border-color: rgba(255,160,160,.7); }
+  /* 노선 없음(GPS 전용) 모드: 남은거리·ETA·진행률 바를 숨기고 LIVE GPS / 현재 위치 추적 중만 보여준다 */
+  .card.gps-only .stats-2, .card.gps-only .progress-row { display: none; }
+  .card.gps-only .stats-3 { margin-top: 14px; }
+  .card.gps-only .flight-no { letter-spacing: .04em; }
+  .route-code.gps-now { font-size: 14px; letter-spacing: .01em; font-weight: 700; }
   .toast { position: fixed; z-index: 50; left: 50%; transform: translateX(-50%) translateY(8px);
     bottom: calc(env(safe-area-inset-bottom, 0px) + 172px); max-width: calc(100% - 40px);
     font-size: 12px; font-weight: 600; color: #fff; background: rgba(20,44,68,.94); border: 1px solid rgba(110,190,255,.45);
@@ -328,6 +338,8 @@
   body.theme-light .fav-chip-del:active { background: rgba(220,38,38,.12); color: #b91c1c; }
   body.theme-light .chip-new { border-color: rgba(37,99,235,.5); background: rgba(37,99,235,.05); color: #1d4ed8; }
   body.theme-light .chip-new:active { background: rgba(37,99,235,.16); border-color: rgba(37,99,235,.75); }
+  body.theme-light .chip-clear { border-color: rgba(220,38,38,.35); background: rgba(220,38,38,.05); color: #b91c1c; }
+  body.theme-light .chip-clear:active { background: rgba(220,38,38,.12); border-color: rgba(220,38,38,.6); }
   body.theme-light .toast { color: #0f172a; background: rgba(255,255,255,.96); border-color: rgba(37,99,235,.35); box-shadow: 0 8px 24px rgba(15,23,42,.18); }
   body.theme-light .picker { background: #f8fafc; }
   body.theme-light .picker-search input { border-color: rgba(148,163,184,.45); background: #ffffff; }
@@ -476,6 +488,6 @@
 </section>
 
 <script src="./mapdata.js?v=13"></script>
-<script src="./app.js?v=15"></script>
+<script src="./app.js?v=16"></script>
 </body>
 </html>
