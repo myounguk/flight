@@ -1,7 +1,7 @@
 /* Flight Tracker — offline-first service worker.
    모든 자원을 설치 시 사전 캐시하고, 네트워크가 없어도 캐시만으로 동작한다.
-   v9: 자동 따라가기(◎ 활성 글로우·드래그 시 해제) + 지도 방향 전환(북쪽 고정 ↔ 진행 방향 위, 라벨 항상 바르게). */
-const CACHE = 'flight-tracker-v9';
+   v10: 항로 경로선은 비행 미리보기에서만 표시 · ⚙ 설정 상단 헤더로 · 🧭 나침반 하단 한 줄로 이동. */
+const CACHE = 'flight-tracker-v10';
 const ASSETS = [
   './',
   './index.html',

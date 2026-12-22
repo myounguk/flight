@@ -89,9 +89,9 @@
   .card.collapsed { padding: 12px 14px 12px 16px; }
   .card-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
   .card-title { font-size: 17px; font-weight: 600; letter-spacing: -.01em; flex: none; }
-  .card-head-right { display: flex; align-items: center; gap: 4px; min-width: 0; margin-left: auto; }
+  .card-head-right { display: flex; align-items: center; justify-content: flex-end; gap: 4px; flex: 1 1 auto; min-width: 0; margin-left: 10px; }
   .card-meta { font-size: 12px; color: var(--muted); font-weight: 500; letter-spacing: .02em; text-align: right;
-    max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   /* 접기 / 펼치기 */
   .collapse-btn { appearance: none; flex: none; width: 40px; height: 40px; margin: -8px -8px -8px 0;
@@ -144,8 +144,12 @@
     box-shadow: 0 8px 24px rgba(0,0,0,.32); cursor: pointer;
     transition: transform .12s, background .2s, border-color .2s; }
   .btn:active { transform: scale(.96); }
-  .btn.icon { width: 48px; padding: 0; font-size: 18px; }
+  .btn.icon { width: 48px; padding: 0; font-size: 18px; flex: 0 0 48px; }
   .btn.grow { flex: 1 1 auto; }
+  /* 상단 헤더의 ⚙ 설정 버튼 — LIVE GPS 배지 옆 컴팩트 원형 아이콘 */
+  .top-actions .btn.icon.top-settings { width: 34px; height: 34px; flex: 0 0 34px; border-radius: 50%;
+    font-size: 16px; line-height: 1; box-shadow: 0 6px 18px rgba(0,0,0,.28); }
+  body.theme-light .top-actions .btn.icon.top-settings { box-shadow: 0 6px 18px rgba(15,23,42,.12); }
   .btn.capture { background: linear-gradient(180deg, #2e8fe6, #1c6fc4); border-color: rgba(150,210,255,.45); color: #fff; }
   .btn.sim-on { background: rgba(46,143,230,.28); border-color: rgba(110,190,255,.6); color: #cde8ff; }
   .switch { width: 30px; height: 18px; border-radius: 99px; background: rgba(150,190,225,.25); position: relative; flex: none; transition: background .2s; }
@@ -154,10 +158,8 @@
   .btn.sim-on .switch::after { transform: translateX(12px); background: #fff; }
   .btn.follow-on { border-color: rgba(110,190,255,.68); color: #cde8ff; background: rgba(46,143,230,.26);
     box-shadow: 0 0 0 1px rgba(110,190,255,.34), 0 0 18px rgba(62,166,255,.45), 0 8px 24px rgba(0,0,0,.32); }
-  /* 지도 방향 전환(북쪽 고정 ↔ 진행 방향 위) — ◎ 바로 위의 원형 나침반 버튼 */
-  .btn.orient-btn { position: fixed; z-index: 20; right: 68px;
-    bottom: calc(env(safe-area-inset-bottom, 0px) + 70px);
-    border-radius: 50%; }
+  /* 지도 방향 전환(북쪽 고정 ↔ 진행 방향 위) — 하단 한 줄의 ◎ 옆 원형 나침반 버튼 */
+  .btn.orient-btn { border-radius: 50%; }
   .compass { width: 26px; height: 26px; display: block; }
   .btn.orient-btn.track-on { border-color: rgba(110,190,255,.7); color: #eaf5ff; background: rgba(46,143,230,.3);
     box-shadow: 0 0 0 1px rgba(110,190,255,.4), 0 0 18px rgba(62,166,255,.5), 0 8px 24px rgba(0,0,0,.32); }
@@ -317,10 +319,22 @@
   body.theme-light.capture .card { background: linear-gradient(180deg, rgba(255,255,255,.9), rgba(248,250,252,.82));
     border-color: rgba(148,163,184,.38); box-shadow: 0 20px 60px rgba(15,23,42,.16); }
 
+  /* 좁은 아이폰 화면(375~390px): 하단 버튼 4개가 줄바꿈·잘림·겹침 없이 한 줄에 들어가도록 압축 */
+  @media (max-width: 400px) {
+    .topbar { padding-left: 12px; padding-right: 12px; }
+    .brand { padding: 6px 9px; font-size: 10px; letter-spacing: .13em; gap: 6px; }
+    .top-actions { gap: 6px; }
+    .badge { padding: 6px 9px; font-size: 10px; letter-spacing: .06em; }
+    .controls { left: 8px; right: 8px; gap: 6px; }
+    .controls .btn:not(.icon) { padding: 0 10px; font-size: 12.5px; }
+    .btn.icon { flex-basis: 46px; width: 46px; font-size: 17px; }
+    .btn.orient-btn .compass { width: 24px; height: 24px; }
+    .hint { font-size: 11px; padding: 7px 11px; }
+  }
+
   @media (min-width: 520px) {
     .card-wrap { top: calc(env(safe-area-inset-top, 0px) + 66px); }
     .controls { left: 50%; right: auto; transform: translateX(-50%); width: 480px; }
-    .btn.orient-btn { right: calc(50% - 184px); }
     .hint { bottom: calc(env(safe-area-inset-bottom, 0px) + 130px); }
   }
 </style>
@@ -333,6 +347,7 @@
   <div class="brand"><i></i>FLIGHT TRACKER</div>
   <div class="top-actions">
     <div id="modeBadge" class="badge wait"><i></i><span id="modeText">GPS 대기</span></div>
+    <button class="btn icon top-settings" id="btnSettings" type="button" aria-label="항공편 설정" title="항공편 설정">⚙</button>
   </div>
 </header>
 
@@ -383,18 +398,17 @@
   </button>
   <button class="btn capture" id="btnCapture" type="button">📸 캡처 모드</button>
   <button class="btn icon" id="btnFollow" type="button" aria-label="현재 위치로 따라가기" title="따라가기">◎</button>
-  <button class="btn icon" id="btnSettings" type="button" aria-label="항공편 설정" title="항공편 설정">⚙</button>
+  <button class="btn icon orient-btn" id="btnOrient" type="button" aria-pressed="false" aria-label="지도 방향: 북쪽 고정 — 탭하면 진행 방향 위" title="지도 방향: 북쪽 고정">
+    <svg class="compass" viewBox="0 0 100 100" aria-hidden="true">
+      <circle cx="50" cy="50" r="42" fill="none" stroke="currentColor" stroke-opacity=".4" stroke-width="6"/>
+      <g class="needle">
+        <path d="M50 9 L63 50 L50 43 L37 50 Z" fill="#ff6b6b"/>
+        <path d="M50 91 L63 50 L50 57 L37 50 Z" fill="currentColor" fill-opacity=".55"/>
+      </g>
+      <circle cx="50" cy="50" r="6.5" fill="currentColor"/>
+    </svg>
+  </button>
 </nav>
-<button class="btn icon orient-btn" id="btnOrient" type="button" aria-pressed="false" aria-label="지도 방향: 북쪽 고정 — 탭하면 진행 방향 위" title="지도 방향: 북쪽 고정">
-  <svg class="compass" viewBox="0 0 100 100" aria-hidden="true">
-    <circle cx="50" cy="50" r="42" fill="none" stroke="currentColor" stroke-opacity=".4" stroke-width="6"/>
-    <g class="needle">
-      <path d="M50 9 L63 50 L50 43 L37 50 Z" fill="#ff6b6b"/>
-      <path d="M50 91 L63 50 L50 57 L37 50 Z" fill="currentColor" fill-opacity=".55"/>
-    </g>
-    <circle cx="50" cy="50" r="6.5" fill="currentColor"/>
-  </svg>
-</button>
 
 <div class="backdrop" id="backdrop"></div>
 

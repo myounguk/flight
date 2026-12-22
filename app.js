@@ -309,17 +309,6 @@
     DPR = Math.min(window.devicePixelRatio || 1, 3);
     canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
     canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
-    placeOrientBtn();
-  }
-  // 나침반 버튼을 ◎ 버튼 바로 위 같은 열에 맞춘다 (하단 바 버튼 폭이 화면마다 달라도 정렬)
-  function placeOrientBtn() {
-    var b = $('btnOrient'), f = $('btnFollow');
-    if (!b || !f) return;
-    var r = f.getBoundingClientRect();
-    if (!r.width) return;
-    var bw = b.offsetWidth || 48;
-    b.style.right = Math.max(8, Math.round(W - (r.left + r.right) / 2 - bw / 2)) + 'px';
-    b.style.bottom = Math.max(8, Math.round(H - r.top + 8)) + 'px';
   }
 
   // 육지 폴리곤을 월드 좌표 Path2D로 미리 만들어 둔다
@@ -535,6 +524,7 @@
   }
 
   var stat = { k: 0, renderedAt: 0 };
+  var routeLineVisible = false; // 마지막 렌더에서 항로 경로선을 그렸는지 (미리보기 전용)
   function render(now) {
     var k = view.scale / 360; // 1도 경도 = k px
     var i, x, y;
@@ -784,8 +774,10 @@
       ctx.fillStyle = PAL.selCity; ctx.fillText(aa.city, ss[0] + 10, ss[1] + 10);
     }
 
-    // 항로 (대권) 점선
-    if (route.pts.length > 1) {
+    // 항로 (대권) 점선 — 비행 미리보기(미리보기 ON)일 때만 그린다.
+    // 일반 모드(LIVE GPS · 지상/비행 중)에서는 출발~도착 예정 경로선을 숨겨 지도를 깔끔하게 유지한다.
+    routeLineVisible = !!(sim.on && route.pts.length > 1);
+    if (routeLineVisible) {
       ctx.save();
       ctx.beginPath();
       for (i = 0; i < route.pts.length; i++) {
@@ -1558,6 +1550,7 @@
         themeColorMeta: (document.querySelector('meta[name="theme-color"]') || {}).content || '',
         themeButtons: { dark: $('themeDark').getAttribute('aria-pressed'), light: $('themeLight').getAttribute('aria-pressed') },
         toastText: $('toast').textContent, toastShown: $('toast').classList.contains('show'), simOn: sim.on, simT: sim.t, capture: capture, follow: follow, collapsed: collapsed,
+        routeLineVisible: routeLineVisible,
         followBtnOn: $('btnFollow').classList.contains('follow-on'), followPressed: $('btnFollow').getAttribute('aria-pressed'),
         followTitle: $('btnFollow').title, userPanned: userPanned,
         orient: orient, orientTrack: $('btnOrient').classList.contains('track-on'), orientPressed: $('btnOrient').getAttribute('aria-pressed'),
