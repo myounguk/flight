@@ -40,7 +40,11 @@
     { iata: 'MNL', name: '니노이아키노국제공항', city: '마닐라', lat: 14.5086, lon: 121.0198, grp: 'int' },
     { iata: 'SGN', name: '떤선녓국제공항', city: '호찌민', lat: 10.8188, lon: 106.6519, grp: 'int' },
     { iata: 'SIN', name: '창이국제공항', city: '싱가포르', lat: 1.3644, lon: 103.9915, grp: 'int' },
-    { iata: 'PEK', name: '베이징 서우두공항', city: '베이징', lat: 40.0799, lon: 116.6031, grp: 'int' }
+    { iata: 'PEK', name: '베이징 서우두공항', city: '베이징', lat: 40.0799, lon: 116.6031, grp: 'int' },
+    // 다이빙 여행지 국제공항
+    { iata: 'TAG', name: '보홀 팡라오국제공항', city: '보홀', lat: 9.5639, lon: 123.7706, grp: 'int' },
+    { iata: 'CEB', name: '막탄 세부국제공항', city: '세부', lat: 10.3075, lon: 123.9794, grp: 'int' },
+    { iata: 'DPS', name: '응우라라이국제공항', city: '발리', lat: -8.7482, lon: 115.1672, grp: 'int' }
   ];
   var AP_BY_CODE = {};
   AIRPORTS.forEach(function (a) { AP_BY_CODE[a.iata] = a; });
