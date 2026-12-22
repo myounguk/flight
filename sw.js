@@ -30,7 +30,8 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      // 같은 도메인(myounguk.github.io)의 다른 앱(DHCTOP 등) 캐시는 지우지 않고 flight 캐시만 정리한다.
+      .then((keys) => Promise.all(keys.filter((k) => k.indexOf('flight-tracker-') === 0 && k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
