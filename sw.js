@@ -1,11 +1,12 @@
 /* Flight Tracker — offline-first service worker.
    모든 자원을 설치 시 사전 캐시하고, 네트워크가 없어도 캐시만으로 동작한다.
-   v10: 항로 경로선은 비행 미리보기에서만 표시 · ⚙ 설정 상단 헤더로 · 🧭 나침반 하단 한 줄로 이동. */
-const CACHE = 'flight-tracker-v10';
+   v11: app.js?v=11 캐시 버스팅(index.html과 app.js 버전 불일치 방지),
+        앱 셸(index.html·app.js)은 네트워크 우선 → 온라인에서는 항상 최신 파일, 오프라인은 캐시 폴백. */
+const CACHE = 'flight-tracker-v11';
 const ASSETS = [
   './',
   './index.html',
-  './app.js',
+  './app.js?v=11',
   './mapdata.js',
   './manifest.json',
   './icon.svg',
@@ -34,6 +35,20 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+// 온라인에서는 HTTP 캐시를 재검증(no-cache)해 최신 파일을 받고, 받은 응답을 캐시에 저장한다.
+// 오프라인이거나 네트워크 실패 시 캐시로 폴백한다.
+function networkFirst(req, fallback) {
+  return fetch(req, { cache: 'no-cache' })
+    .then((res) => {
+      if (res && res.ok) {
+        const copy = res.clone();
+        caches.open(CACHE).then((c) => c.put(req, copy));
+      }
+      return res;
+    })
+    .catch(() => fallback());
+}
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
@@ -42,19 +57,21 @@ self.addEventListener('fetch', (event) => {
 
   // 페이지 이동은 네트워크 우선(새 버전 반영), 실패하면 캐시된 index.html (오프라인에서 바로 열림)
   if (req.mode === 'navigate') {
-    event.respondWith(
-      fetch(req).then((res) => {
-        if (res && res.ok) {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put('./index.html', copy));
-        }
-        return res;
-      }).catch(() => caches.match('./index.html').then((hit) => hit || caches.match('./')))
-    );
+    event.respondWith(networkFirst(req, () =>
+      caches.match('./index.html').then((hit) => hit || caches.match('./'))
+    ));
     return;
   }
 
-  // 캐시 우선, 없으면 네트워크 → 캐시 저장
+  // app.js도 네트워크 우선 — 새 index.html과 이전 캐시 app.js가 섞여 실행되지 않게 한다.
+  if (url.pathname.endsWith('/app.js')) {
+    event.respondWith(networkFirst(req, () =>
+      caches.match(req).then((hit) => hit || caches.match(req, { ignoreSearch: true }))
+    ));
+    return;
+  }
+
+  // 나머지(맵 데이터·아이콘·매니페스트)는 캐시 우선, 없으면 네트워크 → 캐시 저장
   event.respondWith(
     caches.match(req).then((hit) => {
       if (hit) return hit;
