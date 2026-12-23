@@ -1236,13 +1236,21 @@
     nb.addEventListener('click', startNewRoute);
     return nb;
   }
-  // 노선 지우기: 출발·도착 두 칸을 빈 초안으로 비운다. 시트에서 '저장'을 누르면 노선 없이 내 위치(GPS)만 보는 모드가 된다.
+  // 항공편명 입력칸과 저장된 상태값을 함께 비운다 — '노선 지우기'·'+ 새 노선' 때 옛 편명이 남지 않도록.
+  function clearFlightNo() {
+    var inf = $('inFlight'); if (inf) inf.value = '';
+    settings.flight = '';
+    saveSettings();
+    updateHeader();
+  }
+  // 노선 지우기: 출발·도착 두 칸과 항공편명을 빈 초안으로 비운다. 시트에서 '저장'을 누르면 노선 없이 내 위치(GPS)만 보는 모드가 된다.
   function clearRouteDraft() {
     draft = { from: null, to: null };
     pickerFlow = 'single'; newRouteFrom = null;
     if ($('picker').classList.contains('show')) closePicker();
+    clearFlightNo();
     renderRouteSlots();
-    showToast('노선을 비웠어요 · 저장을 누르면 내 위치(GPS)만 보여요');
+    showToast('노선과 편명을 비웠어요 · 저장을 누르면 내 위치(GPS)만 보여요');
   }
   function clearRouteButton() {
     var cb = document.createElement('button'); cb.type = 'button'; cb.className = 'chip-clear'; cb.id = 'btnClearRoute';
@@ -1283,10 +1291,11 @@
     });
     appendRouteButtons(box);
   }
-  // + 새 노선: 출발·도착 칸을 빈 초안 상태로 비우고 출발 공항 선택 → 도착 공항 선택으로 이어지는 연속 흐름
+  // + 새 노선: 출발·도착 칸과 항공편명을 빈 초안 상태로 비우고 출발 공항 선택 → 도착 공항 선택으로 이어지는 연속 흐름
   function startNewRoute() {
     draft = { from: null, to: null };
     pickerFlow = 'new'; newRouteFrom = null;
+    clearFlightNo();
     renderRouteSlots();
     openPicker('from');
   }
@@ -1769,7 +1778,7 @@
         toastText: $('toast').textContent, toastShown: $('toast').classList.contains('show'), simOn: sim.on, simT: sim.t, capture: capture, follow: follow, collapsed: collapsed,
         routeLineVisible: routeLineVisible,
         gpsOnly: noRoute(), cardGpsOnly: $('card').classList.contains('gps-only'),
-        flightNoText: $('flightNo').textContent, routeCodeText: $('routeCode').textContent,
+        flightNoText: $('flightNo').textContent, routeCodeText: $('routeCode').textContent, inFlightValue: $('inFlight').value,
         compactFlightText: $('compactFlight').textContent, compactRouteText: $('compactRoute').textContent,
         stats2Display: getComputedStyle(document.querySelector('.stats-2')).display,
         progressDisplay: getComputedStyle(document.querySelector('.progress-row')).display,

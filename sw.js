@@ -2,12 +2,14 @@
    모든 자원을 설치 시 사전 캐시하고, 네트워크가 없어도 캐시만으로 동작한다.
    v16: 노선 없음(GPS 전용) 모드 — '노선 지우기' 또는 '+ 새 노선'으로 두 칸을 비우고 저장하면 노선·핀·진행률 없이 내 위치만 추적,
         노선이 없을 때 미리보기 토글은 안내 토스트로 막음 · app.js?v=16 캐시 버스팅,
-        앱 셸(index.html·app.js)은 네트워크 우선 → 온라인에서는 항상 최신 파일, 오프라인은 캐시 폴백. */
-const CACHE = 'flight-tracker-v16';
+        앱 셸(index.html·app.js)은 네트워크 우선 → 온라인에서는 항상 최신 파일, 오프라인은 캐시 폴백.
+   v17: '노선 지우기'·'+ 새 노선' 시 항공편명 입력칸과 상태값도 함께 비움 — 노선 없는 LIVE GPS 모드에 옛 편명이 남지 않음 ·
+        app.js?v=17 캐시 버스팅, flight-tracker- 접두사 캐시만 정리. */
+const CACHE = 'flight-tracker-v17';
 const ASSETS = [
   './',
   './index.html',
-  './app.js?v=16',
+  './app.js?v=17',
   './mapdata.js?v=13',
   './manifest.json',
   './icon.svg',
