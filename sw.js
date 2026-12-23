@@ -4,13 +4,17 @@
         노선이 없을 때 미리보기 토글은 안내 토스트로 막음 · app.js?v=16 캐시 버스팅,
         앱 셸(index.html·app.js)은 네트워크 우선 → 온라인에서는 항상 최신 파일, 오프라인은 캐시 폴백.
    v17: '노선 지우기'·'+ 새 노선' 시 항공편명 입력칸과 상태값도 함께 비움 — 노선 없는 LIVE GPS 모드에 옛 편명이 남지 않음 ·
-        app.js?v=17 캐시 버스팅, flight-tracker- 접두사 캐시만 정리. */
-const CACHE = 'flight-tracker-v17';
+        app.js?v=17 캐시 버스팅, flight-tracker- 접두사 캐시만 정리.
+   v18: 탑승권 사진으로 항공편 자동 입력 — 로컬 바코드 디코더(vendor/zxing.min.js, IATA BCBP QR·PDF417·Aztec) +
+        필요할 때만 동적 로드하는 OCR(tesseract.js) · 사진은 기기 밖으로 전송하지 않음 ·
+        app.js?v=18 캐시 버스팅, vendor/zxing.min.js 사전 캐시, flight-tracker- 접두사 캐시만 정리. */
+const CACHE = 'flight-tracker-v18';
 const ASSETS = [
   './',
   './index.html',
-  './app.js?v=17',
+  './app.js?v=18',
   './mapdata.js?v=13',
+  './vendor/zxing.min.js',
   './manifest.json',
   './icon.svg',
   './icon-192.png',

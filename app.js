@@ -1218,11 +1218,12 @@
   /* ---- 자주 가는 노선 (즐겨찾기) — 노선 바로 아래 칩으로 표시 ---- */
   function favLabel(f) { return (f.flight ? f.flight + ' · ' : '') + f.from + ' → ' + f.to; }
   function favKey(f) { return f.flight + '|' + f.from + '|' + f.to; }
-  function showToast(msg) {
+  function showToast(msg, ms) {
     var t = $('toast'); if (!t) return;
     t.textContent = msg; t.classList.add('show');
+    t.classList.toggle('wrap', String(msg || '').length > 26);
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { t.classList.remove('show'); }, 1800);
+    toastTimer = setTimeout(function () { t.classList.remove('show'); }, ms || 1800);
   }
   function toggleQuickRoute() {
     draft = null;
@@ -1366,7 +1367,12 @@
     $('inMemo').value = settings.memo;
     renderRouteSlots();
   }
-  function openSheet() { renderSettings(); $('sheet').classList.add('show'); $('backdrop').classList.add('show'); }
+  function openSheet() {
+    renderSettings(); $('sheet').classList.add('show'); $('backdrop').classList.add('show');
+    // 탑승권 자동 입력용 로컬 바코드 디코더를 미리 데워 둔다 — Service Worker가 미리 캐시해 둔 vendor/zxing.min.js를
+    // 시트를 열 때 메모리로 읽어 두면 비행기 모드에서도 첫 탑승권 사진이 바로 읽힌다. (실패해도 조용히 무시)
+    if (typeof window.BarcodeDetector !== 'function') bpLoadZXing().catch(function () { /* 오프라인 첫 실행 등은 무시 */ });
+  }
   function closeSheet() {
     $('sheet').classList.remove('show'); $('backdrop').classList.remove('show'); $('inFlight').blur(); $('inMemo').blur();
     draft = null; // 저장하지 않은 초안은 버리고 다음에 열 때 저장된 설정을 보여준다
@@ -1507,6 +1513,346 @@
   }
 
   /* ------------------------------------------------------------------ *
+   *  탑승권 사진 자동 입력 (v18) — 모든 처리는 기기 안에서만 (외부 전송 없음)
+   *   1순위: 바코드(QR · PDF417 · Aztec · DataMatrix — IATA BCBP) 로컬 디코딩
+   *          · window.BarcodeDetector -> 있으면 먼저, 없거나 실패하면 vendor/zxing.min.js
+   *   2순위: 바코드가 없거나 읽히지 않으면 OCR(tesseract.js, 그때만 CDN에서 동적 로드)
+   * ------------------------------------------------------------------ */
+  var BP_TOAST_FAIL = '탑승권 정보를 자동으로 읽지 못했어요. 바코드가 선명한 캡처로 다시 시도하거나 직접 입력해 주세요.';
+  var BP_ZXING_URL = './vendor/zxing.min.js';
+  var BP_TESS_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+  var BP_AIRLINES = ('7C KE OZ TW LJ BX ZE RS 9C CA MU CZ HU MF 3U ZH FM KN NH JL MM GK 6J IJ VZ DD XJ FD TR SQ TG MH AK D7 QZ PR 5J 2P Z2 DG CI BR IT JX LH AF KL BA EK QR TK UA DL AA AC QF NZ VN GA ID PG BI KQ ET MS SA SV').split(' ');
+  var BP_AIRLINE_SET = BP_AIRLINES.reduce(function (o, c) { o[c] = 1; return o; }, {});
+  var BP_MONTHS = { JAN: 1, FEB: 2, MAR: 3, APR: 4, MAY: 5, JUN: 6, JUL: 7, AUG: 8, SEP: 9, OCT: 10, NOV: 11, DEC: 12 };
+  // 공항 코드 자리에 흔히 나오는 일반 영단어(OCR 오인식 방지)
+  var BP_WORD_SKIP = ('THE AND FOR YOU ARE ALL NEW SEE GATE SEAT ROW BAG FLT FLIGHT FROM DATE TIME ZONE CLASS NAME PASS PORT DEST ORIG TERM DEPT ARRV BOARD TICKET ECONOMY PASSENGER DEPARTURE ARRIVAL AIRLINE NUMBER YOUR THIS THAT WITH HAVE WILL CANNOT').split(' ').reduce(function (o, w) { o[w] = 1; return o; }, {});
+  var bpBusy = false;
+  var bpZxingPromise = null;
+  var bpTessPromise = null;
+
+  function bpPad2(n) { return n < 10 ? '0' + n : '' + n; }
+
+  // 줄리안 일자(1~366) -> 날짜. 오늘보다 7일 넘게 지난 날짜면 다음 해 탑승권으로 본다(연말에 찍은 1월 탑승권 등).
+  function bpJulianToDate(julian) {
+    var now = new Date();
+    var today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    var y = now.getFullYear();
+    var d = new Date(Date.UTC(y, 0, 1));
+    d.setUTCDate(julian);
+    if (d.getTime() < today.getTime() - 7 * 86400000) {
+      y += 1;
+      d = new Date(Date.UTC(y, 0, 1));
+      d.setUTCDate(julian);
+    }
+    return d.getUTCFullYear() + '.' + bpPad2(d.getUTCMonth() + 1) + '.' + bpPad2(d.getUTCDate());
+  }
+
+  // IATA BCBP(2D 바코드) 문자열에서 출발·도착·편명·줄리안 날짜·좌석 추출 — 필드는 모두 고정폭(0-indexed)
+  //  M1 + 이름(20) + E + PNR(7) + 출발(3) + 도착(3) + 항공사2+접미1 + 편명(5) + 줄리안(3) + 등급(1) + 좌석(4) + 순번(4)...
+  function parseBCBP(raw) {
+    var s = String(raw || '').replace(/[\u0000-\u001f\u007f]/g, '');
+    var m = s.match(/M[1-9]/);
+    if (m && m.index > 0 && m.index < 8) s = s.slice(m.index);
+    if (s.length < 50 || s.charAt(0) !== 'M') return null;
+    var from = s.substr(30, 3).toUpperCase();
+    var to = s.substr(33, 3).toUpperCase();
+    var carrier = s.substr(36, 2).toUpperCase();
+    var fnum = s.substr(39, 5).replace(/\D/g, '');
+    var julianTxt = s.substr(44, 3).replace(/\D/g, '');
+    var seatRaw = s.substr(48, 4).toUpperCase().replace(/\s+/g, '');
+    if (!/^[A-Z]{3}$/.test(from) || !/^[A-Z]{3}$/.test(to)) return null;
+    if (!/^[A-Z0-9]{2}$/.test(carrier) || !fnum) return null;
+    var julian = parseInt(julianTxt, 10);
+    var date = (julianTxt.length === 3 && julian >= 1 && julian <= 366) ? bpJulianToDate(julian) : '';
+    var seat = /^0*\d{1,3}[A-Z]?$/.test(seatRaw) ? seatRaw.replace(/^0+(?=\d)/, '') : '';
+    return {
+      from: from, to: to,
+      flight: carrier + String(parseInt(fnum, 10)),
+      date: date, seat: seat, source: 'barcode'
+    };
+  }
+
+  function bpValidDate(y, mo, d) {
+    if (!(y >= 2000 && y <= 2099) || !(mo >= 1 && mo <= 12) || !(d >= 1 && d <= 31)) return '';
+    var dt = new Date(Date.UTC(y, mo - 1, d));
+    if (dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return '';
+    return y + '.' + bpPad2(mo) + '.' + bpPad2(d);
+  }
+
+  // OCR 글자에서 편명·공항 코드·날짜·좌석 추출 (영어 eng 모델 기준)
+  function parseOcrText(raw) {
+    var t = String(raw || '').toUpperCase().replace(/\|/g, ' ');
+    var out = { from: null, to: null, flight: null, date: '', seat: '', source: 'ocr' };
+    // 편명: 알려진 항공사 코드 2자리 + 숫자 2~4자리 (예: 7C1704, 7C 1704, KE1205)
+    var reFlight = /\b([A-Z0-9]{2})\s?(\d{2,4})\b/g;
+    var best = null, m;
+    while ((m = reFlight.exec(t))) {
+      if (!BP_AIRLINE_SET[m[1]]) continue;
+      var ls = t.lastIndexOf('\n', m.index) + 1;
+      var le = t.indexOf('\n', m.index); if (le < 0) le = t.length;
+      var line = t.slice(ls, le);
+      var score = /FLIGHT|FLT|\bFN\b/.test(line) ? 2 : 1;
+      if (!best || score > best.score) best = { flight: m[1] + String(parseInt(m[2], 10)), score: score };
+      if (score === 2) break;
+    }
+    if (best) out.flight = best.flight;
+    // 공항 코드 3자리 — 목록(AIRPORTS)에 있는 코드만 채택해 오인식을 막는다
+    var reCode = /\b([A-Z]{3})\b/g;
+    var known = [];
+    while ((m = reCode.exec(t))) {
+      var c = m[1];
+      if (BP_WORD_SKIP[c]) continue;
+      if (AP_BY_CODE[c] && known.indexOf(c) < 0) known.push(c);
+    }
+    if (known.length >= 2) { out.from = known[0]; out.to = known[1]; }
+    else if (known.length === 1) { out.from = known[0]; }
+    // 날짜: 04JUN24 / 04 JUN 2024 / 2026-12-23 / 2026.12.23
+    var dm = t.match(/\b(\d{1,2})\s?(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)\s?(\d{2,4})\b/);
+    if (dm) {
+      var yy = parseInt(dm[3], 10); if (yy < 100) yy += 2000;
+      out.date = bpValidDate(yy, BP_MONTHS[dm[2]], parseInt(dm[1], 10));
+    }
+    if (!out.date) {
+      var dm2 = t.match(/\b(20\d{2})\s*[.\-\/]\s*(\d{1,2})\s*[.\-\/]\s*(\d{1,2})\b/);
+      if (dm2) out.date = bpValidDate(parseInt(dm2[1], 10), parseInt(dm2[2], 10), parseInt(dm2[3], 10));
+    }
+    // 좌석: SEAT 12A
+    var sm = t.match(/\bSEAT\s*:?\s*(\d{1,3})\s?([A-Z])\b/);
+    if (sm) out.seat = sm[1] + sm[2];
+    if (!out.flight && !out.from && !out.to && !out.date) return null;
+    return out;
+  }
+
+  // 파싱 결과를 설정 시트 입력칸에 반영한다.
+  //  - 두 공항 모두 목록에 있으면 노선까지 바로 적용(피커에서 고른 것과 같은 동작)
+  //  - 모르는 공항 코드는 빈칸(---)으로 두고, 직접 고르도록 초안(draft) 상태로 남긴다
+  function bpApplyResult(data) {
+    var knownFrom = data.from && AP_BY_CODE[data.from] ? data.from : null;
+    var knownTo = data.to && AP_BY_CODE[data.to] ? data.to : null;
+    var missing = [];
+    if (data.from && !knownFrom) missing.push(data.from);
+    if (data.to && !knownTo) missing.push(data.to);
+    if (knownFrom && knownTo && knownFrom === knownTo) knownTo = null;
+    var memo = data.memo || '';
+    if (!memo && data.date) memo = data.date + (data.seat ? ' · 좌석 ' + data.seat : '');
+    if (data.flight) { settings.flight = data.flight; $('inFlight').value = data.flight; }
+    if (memo) { settings.memo = memo; $('inMemo').value = memo; }
+    var routeOk = !!(knownFrom && knownTo);
+    if (routeOk) {
+      draft = null;
+      settings.from = knownFrom; settings.to = knownTo;
+    } else {
+      draft = { from: knownFrom, to: knownTo };
+    }
+    saveSettings();
+    renderSettings();
+    if (routeOk) onRouteChange();
+    updateHeader();
+    if (missing.length) {
+      showToast(missing.join(', ') + ' 공항은 아직 목록에 없어요 · 직접 선택해 주세요', 3600);
+      return;
+    }
+    if (!routeOk) {
+      var left = [];
+      if (data.flight) left.push(data.flight);
+      if (knownFrom) left.push(knownFrom);
+      var side = (knownFrom && !knownTo) ? '도착' : (knownTo && !knownFrom) ? '출발' : '노선';
+      showToast('탑승권에서 ' + (left.length ? left.join(' · ') + ' ' : '') + '자동 입력했어요 · ' + side + ' 공항을 선택해 주세요', 3600);
+      return;
+    }
+    var parts = [];
+    if (data.flight) parts.push(data.flight);
+    parts.push(knownFrom + ' → ' + knownTo);
+    showToast('탑승권에서 ' + parts.join(' · ') + ' 자동 입력했어요', 3000);
+  }
+
+  function bpSetBusy(on, msg) {
+    var b = $('btnBoarding'); if (!b) return;
+    b.disabled = !!on;
+    b.textContent = on ? '⏳ ' + (msg || '탑승권 읽는 중…') : '📷 탑승권 사진으로 자동 입력';
+  }
+
+  function bpFileToCanvas(file) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        try {
+          var w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+          var long = Math.max(w, h);
+          // 작은 바코드 캡처는 읽기 좋게 키우고, 큰 사진은 기기에서 감당할 크기로 줄인다
+          var k = long < 500 ? 4 : (long < 1000 ? 2 : 1);
+          var w2 = w * k, h2 = h * k;
+          var maxSide = 2200;
+          if (Math.max(w2, h2) > maxSide) { var f = maxSide / Math.max(w2, h2); w2 *= f; h2 *= f; }
+          var c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(w2)); c.height = Math.max(1, Math.round(h2));
+          var ctx = c.getContext('2d');
+          ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, c.width, c.height);
+          ctx.imageSmoothingEnabled = k === 1;
+          ctx.drawImage(img, 0, 0, c.width, c.height);
+          URL.revokeObjectURL(url);
+          resolve(c);
+        } catch (e) { URL.revokeObjectURL(url); reject(e); }
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('이미지를 열 수 없어요')); };
+      img.src = url;
+    });
+  }
+
+  // 1순위-a: 기기 내장 BarcodeDetector (지원 기기에서 가장 빠름)
+  function bpDetectNative(canvas) {
+    if (typeof window.BarcodeDetector !== 'function') return Promise.resolve(null);
+    var wanted = ['qr_code', 'pdf417', 'aztec', 'data_matrix'];
+    return Promise.resolve().then(function () {
+      if (typeof window.BarcodeDetector.getSupportedFormats !== 'function') return wanted;
+      return window.BarcodeDetector.getSupportedFormats().then(function (list) {
+        return wanted.filter(function (f) { return list.indexOf(f) >= 0; });
+      });
+    }).then(function (formats) {
+      if (!formats.length) return null;
+      var det = new window.BarcodeDetector({ formats: formats });
+      return det.detect(canvas);
+    }).then(function (codes) {
+      for (var i = 0; codes && i < codes.length; i++) {
+        if (codes[i] && codes[i].rawValue) return String(codes[i].rawValue);
+      }
+      return null;
+    }).catch(function () { return null; });
+  }
+
+  // 1순위-b: 로컬 vendor/zxing.min.js (iOS Safari 등 BarcodeDetector가 없는 기기)
+  function bpLoadZXing() {
+    if (window.ZXing && window.ZXing.MultiFormatReader) return Promise.resolve(window.ZXing);
+    if (bpZxingPromise) return bpZxingPromise;
+    bpZxingPromise = new Promise(function (resolve, reject) {
+      var s = document.createElement('script');
+      s.src = BP_ZXING_URL; s.async = true;
+      s.onload = function () {
+        if (window.ZXing && window.ZXing.MultiFormatReader) resolve(window.ZXing);
+        else { bpZxingPromise = null; reject(new Error('ZXing 없음')); }
+      };
+      s.onerror = function () { bpZxingPromise = null; reject(new Error('ZXing 로드 실패')); };
+      document.head.appendChild(s);
+    });
+    return bpZxingPromise;
+  }
+
+  function bpScaleCanvas(src, maxDim) {
+    var long = Math.max(src.width, src.height);
+    if (long <= maxDim) return src;
+    var f = maxDim / long;
+    var c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(src.width * f)); c.height = Math.max(1, Math.round(src.height * f));
+    var ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(src, 0, 0, c.width, c.height);
+    return c;
+  }
+
+  function bpDecodeZXing(ZXing, canvas) {
+    var FM = ZXing.BarcodeFormat;
+    var hints = new Map();
+    hints.set(ZXing.DecodeHintType.TRY_HARDER, true);
+    hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS, [FM.QR_CODE, FM.PDF_417, FM.AZTEC, FM.DATA_MATRIX]);
+    var variants = [canvas];
+    if (Math.max(canvas.width, canvas.height) > 1400) variants.push(bpScaleCanvas(canvas, 1100));
+    for (var vi = 0; vi < variants.length; vi++) {
+      var lum = new ZXing.HTMLCanvasElementLuminanceSource(variants[vi]);
+      var bitmaps = [
+        function () { return new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(lum)); },
+        function () { return new ZXing.BinaryBitmap(new ZXing.GlobalHistogramBinarizer(lum)); },
+        function () { return new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(new ZXing.InvertedLuminanceSource(lum))); }
+      ];
+      for (var bi = 0; bi < bitmaps.length; bi++) {
+        try {
+          var reader = new ZXing.MultiFormatReader();
+          var res = reader.decode(bitmaps[bi](), hints);
+          if (res && res.getText()) return res.getText();
+        } catch (e) { /* 이 조합에서는 못 읽음 -> 다음 시도 */ }
+      }
+    }
+    return null;
+  }
+
+  // 2순위: OCR — 필요할 때만 tesseract.js를 CDN에서 동적으로 불러온다
+  function bpLoadTesseract() {
+    if (window.Tesseract) return Promise.resolve(window.Tesseract);
+    if (bpTessPromise) return bpTessPromise;
+    bpTessPromise = new Promise(function (resolve, reject) {
+      var s = document.createElement('script');
+      s.src = BP_TESS_URL; s.async = true;
+      var timer = setTimeout(function () { bpTessPromise = null; reject(new Error('OCR 로드 시간 초과')); }, 15000);
+      s.onload = function () {
+        clearTimeout(timer);
+        if (window.Tesseract) resolve(window.Tesseract);
+        else { bpTessPromise = null; reject(new Error('Tesseract 없음')); }
+      };
+      s.onerror = function () { clearTimeout(timer); bpTessPromise = null; reject(new Error('OCR 로드 실패')); };
+      document.head.appendChild(s);
+    });
+    return bpTessPromise;
+  }
+
+  function bpWithTimeout(promise, ms) {
+    return new Promise(function (resolve) {
+      var settled = false;
+      var t = setTimeout(function () { if (!settled) { settled = true; resolve(null); } }, ms);
+      promise.then(function (v) { if (!settled) { settled = true; clearTimeout(t); resolve(v); } },
+                   function () { if (!settled) { settled = true; clearTimeout(t); resolve(null); } });
+    });
+  }
+
+  function bpRunOcr(canvas) {
+    // 오프라인이면 CDN의 OCR을 받을 수 없으니 시도하지 않는다(바코드도 못 읽은 상태)
+    if (navigator.onLine === false) return Promise.resolve(null);
+    bpSetBusy(true, '글자 인식(OCR) 중…');
+    return bpWithTimeout(
+      bpLoadTesseract().then(function (T) {
+        return T.recognize(canvas, 'eng');
+      }).then(function (res) {
+        var text = res && res.data ? res.data.text : '';
+        var parsed = parseOcrText(text);
+        if (parsed) parsed.source = 'ocr';
+        return parsed;
+      }),
+      25000
+    );
+  }
+
+  function bpHandleFile(file) {
+    if (!file || bpBusy) return;
+    if (file.type && file.type.indexOf('image/') !== 0) {
+      showToast('사진 파일을 선택해 주세요', 2400);
+      return;
+    }
+    bpBusy = true;
+    bpSetBusy(true, '탑승권 읽는 중…');
+    bpFileToCanvas(file).then(function (canvas) {
+      // 1순위 — 바코드(기기 내장 BarcodeDetector -> 로컬 ZXing)
+      return bpDetectNative(canvas).then(function (nativeText) {
+        if (nativeText) return nativeText;
+        return bpLoadZXing().then(function (ZXing) {
+          return bpDecodeZXing(ZXing, canvas);
+        }).catch(function () { return null; });
+      }).then(function (bcText) {
+        if (bcText) {
+          var parsed = parseBCBP(bcText) || parseOcrText(bcText);
+          if (parsed) { parsed.source = 'barcode'; return parsed; }
+        }
+        // 2순위 — 바코드가 없거나 읽히지 않을 때만 OCR
+        return bpRunOcr(canvas);
+      });
+    }).then(function (parsed) {
+      bpBusy = false; bpSetBusy(false);
+      if (!parsed) { showToast(BP_TOAST_FAIL, 4200); return; }
+      bpApplyResult(parsed);
+    }).catch(function () {
+      bpBusy = false; bpSetBusy(false);
+      showToast(BP_TOAST_FAIL, 4200);
+    });
+  }
+
+  /* ------------------------------------------------------------------ *
    *  캡처 모드
    * ------------------------------------------------------------------ */
   function enterCapture() {
@@ -1622,6 +1968,12 @@
   });
   $('btnOrient').addEventListener('click', toggleOrient);
   $('btnSettings').addEventListener('click', openSheet);
+  $('btnBoarding').addEventListener('click', function () { if (!bpBusy) $('bpFile').click(); });
+  $('bpFile').addEventListener('change', function () {
+    var f = this.files && this.files[0];
+    this.value = '';
+    if (f) bpHandleFile(f);
+  });
   $('sheetClose').addEventListener('click', closeSheet);
   $('backdrop').addEventListener('click', closeSheet);
   $('themeDark').addEventListener('click', function () { setTheme('dark'); });
@@ -1761,6 +2113,9 @@
     enterCapture: enterCapture,
     exitCapture: exitCapture,
     openSettings: openSheet,
+    parseBCBP: parseBCBP,
+    parseOcrText: parseOcrText,
+    applyBoarding: function (data) { bpApplyResult(data); },
     setTheme: function (v) { setTheme(v); },
     theme: function () { return theme; },
     favorites: function () { return favorites.map(favLabel); },
@@ -1779,6 +2134,8 @@
         routeLineVisible: routeLineVisible,
         gpsOnly: noRoute(), cardGpsOnly: $('card').classList.contains('gps-only'),
         flightNoText: $('flightNo').textContent, routeCodeText: $('routeCode').textContent, inFlightValue: $('inFlight').value,
+        inMemoValue: $('inMemo').value, fromNameText: $('fromName').textContent, toNameText: $('toName').textContent,
+        bpBtn: !!$('btnBoarding'), bpBusy: bpBusy, draft: draft ? { from: draft.from, to: draft.to } : null,
         compactFlightText: $('compactFlight').textContent, compactRouteText: $('compactRoute').textContent,
         stats2Display: getComputedStyle(document.querySelector('.stats-2')).display,
         progressDisplay: getComputedStyle(document.querySelector('.progress-row')).display,
