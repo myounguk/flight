@@ -79,7 +79,7 @@
 
   /* ---------- Flight Info card ---------- */
   .card-wrap { position: fixed; z-index: 15; left: 14px; right: 14px;
-    top: calc(env(safe-area-inset-top, 0px) + 60px); display: flex; justify-content: center; pointer-events: none; }
+    top: calc(env(safe-area-inset-top, 0px) + 60px); display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
   .card { pointer-events: auto; width: 100%; max-width: 430px; border-radius: 24px; padding: 16px 18px 15px;
     background: linear-gradient(180deg, rgba(10,26,42,.80), rgba(6,18,30,.72));
     border: 1px solid rgba(170, 210, 245, .16);
@@ -361,6 +361,161 @@
   body.theme-light.capture .card { background: linear-gradient(180deg, rgba(255,255,255,.9), rgba(248,250,252,.82));
     border-color: rgba(148,163,184,.38); box-shadow: 0 20px 60px rgba(15,23,42,.16); }
 
+  /* ---------- 실시간 운항 현황 배너 (v19) ---------- */
+  .ops-banner { pointer-events: auto; appearance: none; width: 100%; max-width: 430px; min-height: 46px;
+    display: flex; align-items: center; gap: 9px; padding: 7px 9px 7px 10px;
+    border-radius: 16px; border: 1px solid var(--glass-border); background: var(--glass); color: var(--text);
+    font-family: var(--font); cursor: pointer; text-align: left;
+    -webkit-backdrop-filter: blur(18px) saturate(140%); backdrop-filter: blur(18px) saturate(140%);
+    box-shadow: 0 10px 30px rgba(0,0,0,.30); transition: transform .12s, background .2s, border-color .2s; }
+  .ops-banner:active { transform: scale(.985); }
+  .ops-banner-icon { flex: none; width: 28px; height: 28px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+    background: rgba(62,166,255,.18); color: var(--accent-2); }
+  .ops-banner-icon svg { width: 15px; height: 15px; display: block; }
+  .ops-banner-main { flex: 1 1 auto; min-width: 0; display: flex; align-items: baseline; gap: 8px; white-space: nowrap; overflow: hidden; }
+  .ops-banner-title { flex: none; font-size: 12px; font-weight: 800; letter-spacing: .02em; color: var(--text); }
+  .ops-banner-stats { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 12.5px; font-weight: 600; color: var(--muted); letter-spacing: .01em; font-variant-numeric: tabular-nums; }
+  .ops-banner-stats .ob-code { color: var(--accent-2); font-weight: 800; letter-spacing: .05em; }
+  .ops-banner-stats .ob-sep { color: var(--muted); margin: 0 3px; font-weight: 400; }
+  .ops-banner-stats .ob-delay { color: #f5c56b; font-weight: 800; }
+  .ops-banner-stats .ob-cancel { color: #ff8a8a; font-weight: 800; }
+  .ops-banner-tag { flex: none; font-size: 9.5px; font-weight: 700; color: #f0c97f; border: 1px solid rgba(240,201,127,.38); background: rgba(240,201,127,.08); border-radius: 999px; padding: 3px 6px; letter-spacing: .02em; white-space: nowrap; }
+  .ops-banner-tag.live { color: #7ff0b2; border-color: rgba(127,240,178,.4); background: rgba(127,240,178,.08); }
+  .ops-banner-chev { flex: none; color: var(--muted); font-size: 19px; line-height: 1; margin-left: -3px; }
+  body.capture .ops-banner { display: none !important; }
+
+  /* ---------- 실시간 결항·지연 시트 (v19) ---------- */
+  .backdrop.ops-backdrop { z-index: 42; }
+  .sheet.ops-sheet { z-index: 43; max-width: 540px; padding: 10px 16px calc(env(safe-area-inset-bottom, 0px) + 18px); max-height: 90vh; }
+  .ops-head { margin-bottom: 10px; gap: 8px; }
+  .ops-title-wrap { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .ops-mode { flex: none; font-size: 10px; font-weight: 700; letter-spacing: .02em; padding: 4px 8px; border-radius: 999px; white-space: nowrap;
+    color: #f0c97f; border: 1px solid rgba(240,201,127,.4); background: rgba(240,201,127,.1); }
+  .ops-mode.live { color: #7ff0b2; border-color: rgba(127,240,178,.42); background: rgba(127,240,178,.1); }
+  .ops-mode.err { color: #ff9a9a; border-color: rgba(255,140,140,.42); background: rgba(255,120,120,.1); }
+  .ops-head-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+  .ops-refresh { appearance: none; width: 40px; height: 40px; border-radius: 50%; border: 1px solid rgba(160,205,245,.22); background: rgba(46,143,230,.16);
+    color: var(--accent-2); font-size: 20px; line-height: 1; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+  .ops-refresh:active { background: rgba(46,143,230,.3); }
+  .ops-refresh.is-busy { animation: opsSpin .8s linear infinite; }
+  @keyframes opsSpin { to { transform: rotate(360deg); } }
+  .ops-sheet .x-btn { width: 40px; height: 40px; font-size: 17px; }
+  .ops-chips { display: flex; align-items: center; gap: 6px; overflow-x: auto; padding: 2px 2px 8px; margin: 0 -2px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .ops-chips::-webkit-scrollbar { display: none; }
+  /* v19.1: 칩 글씨 세로 가운데 정렬 — baseline 정렬·버튼 기본 line-height 때문에 위로 치우치던 문제 수정 */
+  .ops-chip { appearance: none; -webkit-appearance: none; flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 38px; padding: 0 11px; border-radius: 999px;
+    border: 1px solid rgba(160,205,245,.22); background: rgba(6,18,30,.7); color: var(--muted); font-family: var(--font); font-size: 12.5px; font-weight: 600;
+    line-height: 1; text-align: center; vertical-align: middle; cursor: pointer; white-space: nowrap; transition: background .15s, color .15s, border-color .15s; }
+  .ops-chip > span, .ops-chip > b { display: inline-block; line-height: 1; margin: 0; padding: 0; }
+  .ops-chip b { font-size: 12.5px; font-weight: 800; letter-spacing: .04em; color: var(--accent-2); }
+  .ops-chip[aria-pressed="true"] { background: rgba(46,143,230,.3); border-color: rgba(110,190,255,.7); color: #eaf5ff; box-shadow: 0 0 0 1px rgba(110,190,255,.3); }
+  .ops-chip[aria-pressed="true"] b { color: #fff; }
+  .ops-summary { display: grid; grid-template-columns: 1fr 1fr 1fr 1.3fr; gap: 6px; margin-top: 2px; }
+  .ops-sum { border-radius: 16px; padding: 9px 4px 8px; text-align: center; background: rgba(6,18,30,.72); border: 1px solid rgba(160,205,245,.16); min-width: 0; }
+  .ops-sum-label { font-size: 11px; font-weight: 700; letter-spacing: .06em; color: var(--muted); }
+  .ops-sum-value { margin-top: 2px; font-size: 27px; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1.12; white-space: nowrap; }
+  .ops-sum.is-time .ops-sum-value { font-size: 23px; padding-top: 3px; }
+  .ops-sum.is-delay .ops-sum-value { color: #f5c56b; }
+  .ops-sum.is-cancel .ops-sum-value { color: #ff8a8a; }
+  .ops-filter-row { display: flex; gap: 8px; margin-top: 10px; }
+  .ops-dir { flex: 1 1 0; padding: 3px; border-radius: 14px; }
+  .ops-dir .seg-btn { height: 38px; font-size: 13.5px; }
+  .ops-toggle { appearance: none; flex: 1 1 0; height: 46px; padding: 0 10px; border-radius: 14px; border: 1px solid rgba(160,205,245,.2);
+    background: rgba(6,18,30,.7); color: var(--muted); font-family: var(--font); font-size: 12.5px; font-weight: 700;
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px; cursor: pointer; white-space: nowrap; }
+  .ops-toggle .switch { width: 28px; height: 17px; }
+  .ops-toggle .switch::after { width: 13px; height: 13px; }
+  .ops-toggle[aria-pressed="true"] { background: rgba(46,143,230,.26); border-color: rgba(110,190,255,.62); color: #eaf5ff; }
+  .ops-toggle[aria-pressed="true"] .switch { background: var(--accent); }
+  .ops-toggle[aria-pressed="true"] .switch::after { transform: translateX(11px); background: #fff; }
+  .ops-search { margin-top: 8px; }
+  .ops-search .input { height: 44px; font-size: 15px; border-radius: 13px; padding: 0 12px; }
+  .ops-list-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 12px 2px 6px; }
+  .ops-list-title { font-size: 12px; font-weight: 800; letter-spacing: .03em; color: var(--brand-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ops-list-count { flex: none; font-size: 11px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .ops-list { display: flex; flex-direction: column; gap: 8px; }
+  .ops-card { border-radius: 16px; padding: 11px 12px 10px; background: rgba(6,18,30,.72); border: 1px solid rgba(160,205,245,.15); border-left: 3px solid transparent; }
+  .ops-card.is-mine { border-color: rgba(110,190,255,.5); background: rgba(20,52,86,.55); border-left-color: var(--accent); }
+  .ops-card-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .ops-flight { flex: none; font-size: 17px; font-weight: 800; letter-spacing: .01em; line-height: 1.2; }
+  .ops-mine-tag { flex: none; font-size: 9.5px; font-weight: 800; color: #fff; background: rgba(46,143,230,.75); border-radius: 999px; padding: 3px 6px; letter-spacing: .02em; white-space: nowrap; }
+  .ops-airline { flex: 1 1 auto; min-width: 0; font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ops-status { flex: none; font-size: 11.5px; font-weight: 800; padding: 4px 9px; border-radius: 999px; letter-spacing: .02em; white-space: nowrap; border: 1px solid transparent; }
+  .ops-status.st-ontime { color: #7ff0b2; background: rgba(75,224,143,.12); border-color: rgba(127,240,178,.36); }
+  .ops-status.st-delay { color: #f5c56b; background: rgba(240,201,127,.13); border-color: rgba(240,201,127,.4); }
+  .ops-status.st-cancel { color: #ff8a8a; background: rgba(255,110,110,.14); border-color: rgba(255,140,140,.42); }
+  .ops-status.st-divert { color: #c9b2ff; background: rgba(160,120,255,.16); border-color: rgba(190,160,255,.42); }
+  .ops-status.st-departed, .ops-status.st-arrived { color: #8cc8ff; background: rgba(62,166,255,.14); border-color: rgba(124,196,255,.4); }
+  .ops-card-mid { display: flex; align-items: baseline; gap: 8px; margin-top: 5px; min-width: 0; }
+  .ops-route { flex: none; font-size: 13.5px; font-weight: 800; letter-spacing: .07em; color: var(--accent-2); }
+  .ops-route i { font-style: normal; color: var(--muted); font-weight: 500; margin: 0 2px; }
+  .ops-route-names { flex: 1 1 auto; min-width: 0; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ops-card-bot { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 6px; }
+  .ops-times { min-width: 0; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ops-times b { color: var(--text); font-size: 13.5px; font-weight: 700; }
+  .ops-times .t-old { color: var(--muted); text-decoration: line-through; text-decoration-color: rgba(141,166,188,.65); font-weight: 600; }
+  .ops-times .t-chg { color: #f5c56b; font-weight: 800; }
+  .ops-times .t-plus { color: #f5c56b; font-weight: 700; }
+  .ops-times em { font-style: normal; color: var(--muted); margin: 0 4px; }
+  .ops-gate { flex: none; font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .ops-gate b { color: var(--text); font-size: 13.5px; font-weight: 800; margin-left: 2px; }
+  .ops-empty { padding: 26px 12px; text-align: center; font-size: 13px; color: var(--muted); border-radius: 16px; border: 1px dashed rgba(160,205,245,.22); line-height: 1.55; }
+  .ops-foot { margin-top: 12px; }
+  .ops-official { display: flex; align-items: center; justify-content: center; height: 46px; border-radius: 14px; text-decoration: none;
+    border: 1px solid rgba(110,190,255,.4); background: rgba(46,143,230,.12); color: #cfe7ff; font-size: 13px; font-weight: 700; letter-spacing: .01em; }
+  .ops-official:active { background: rgba(46,143,230,.24); }
+  .ops-keybox { margin-top: 10px; border-radius: 14px; border: 1px solid rgba(160,205,245,.16); background: rgba(6,18,30,.55); }
+  .ops-keybox summary { cursor: pointer; list-style: none; padding: 12px; font-size: 12.5px; font-weight: 700; color: var(--muted); display: flex; align-items: center; justify-content: space-between; }
+  .ops-keybox summary::-webkit-details-marker { display: none; }
+  .ops-keybox summary::after { content: "▾"; font-size: 11px; transition: transform .2s; }
+  .ops-keybox[open] summary::after { transform: rotate(180deg); }
+  .ops-keybody { padding: 0 12px 12px; }
+  .ops-keynote { margin: 0 0 8px; font-size: 11.5px; line-height: 1.5; color: var(--muted); }
+  .ops-keynote b { color: var(--text); }
+  .ops-keyrow { display: flex; gap: 6px; }
+  .ops-keyrow .input { height: 44px; font-size: 14px; border-radius: 12px; padding: 0 10px; flex: 1 1 auto; min-width: 0; }
+  .ops-key-save { appearance: none; flex: none; height: 44px; padding: 0 14px; border-radius: 12px; border: none; cursor: pointer; color: #fff; font-family: var(--font); font-size: 13.5px; font-weight: 800;
+    background: linear-gradient(180deg, #2e8fe6, #1c6fc4); }
+  .ops-keyrow2 { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
+  .ops-keystate { font-size: 11px; color: var(--muted); line-height: 1.4; }
+  .ops-key-clear { appearance: none; flex: none; height: 30px; padding: 0 10px; border-radius: 999px; border: 1px solid rgba(255,160,160,.35); background: rgba(255,110,110,.06); color: #ffc2c2; font-family: var(--font); font-size: 11.5px; font-weight: 700; cursor: pointer; }
+  .ops-note { margin-top: 10px; font-size: 11px; line-height: 1.5; color: var(--muted); text-align: center; }
+
+  /* ---------- v19 라이트 모드 재정의 ---------- */
+  body.theme-light .ops-banner { box-shadow: 0 8px 22px rgba(15,23,42,.12); }
+  body.theme-light .ops-banner-icon { background: rgba(37,99,235,.1); }
+  body.theme-light .ops-banner-stats .ob-delay { color: #b45309; }
+  body.theme-light .ops-banner-stats .ob-cancel { color: #dc2626; }
+  body.theme-light .ops-banner-tag { color: #b45309; border-color: rgba(180,83,9,.3); background: rgba(180,83,9,.06); }
+  body.theme-light .ops-banner-tag.live { color: #059669; border-color: rgba(5,150,105,.35); background: rgba(5,150,105,.08); }
+  body.theme-light .ops-mode { color: #b45309; border-color: rgba(180,83,9,.3); background: rgba(180,83,9,.06); }
+  body.theme-light .ops-mode.live { color: #059669; border-color: rgba(5,150,105,.35); background: rgba(5,150,105,.08); }
+  body.theme-light .ops-mode.err { color: #b91c1c; border-color: rgba(185,28,28,.3); background: rgba(185,28,28,.06); }
+  body.theme-light .ops-refresh { border-color: rgba(37,99,235,.28); background: rgba(37,99,235,.08); color: #1d4ed8; }
+  body.theme-light .ops-chip { border-color: rgba(148,163,184,.45); background: #f8fafc; color: #475569; }
+  body.theme-light .ops-chip b { color: #1d4ed8; }
+  body.theme-light .ops-chip[aria-pressed="true"] { background: #2563eb; border-color: #2563eb; color: #fff; box-shadow: none; }
+  body.theme-light .ops-chip[aria-pressed="true"] b { color: #fff; }
+  body.theme-light .ops-sum { background: #f8fafc; border-color: rgba(148,163,184,.38); }
+  body.theme-light .ops-sum.is-delay .ops-sum-value { color: #b45309; }
+  body.theme-light .ops-sum.is-cancel .ops-sum-value { color: #dc2626; }
+  body.theme-light .ops-toggle { background: #f1f5f9; border-color: rgba(148,163,184,.4); }
+  body.theme-light .ops-toggle[aria-pressed="true"] { background: rgba(37,99,235,.12); border-color: rgba(37,99,235,.55); color: #1d4ed8; }
+  body.theme-light .ops-toggle[aria-pressed="true"] .switch { background: #2563eb; }
+  body.theme-light .ops-card { background: #f8fafc; border-color: rgba(148,163,184,.35); }
+  body.theme-light .ops-card.is-mine { background: #eaf3ff; border-color: rgba(37,99,235,.5); border-left-color: #2563eb; }
+  body.theme-light .ops-mine-tag { color: #fff; background: #2563eb; }
+  body.theme-light .ops-status.st-ontime { color: #059669; background: rgba(5,150,105,.1); border-color: rgba(5,150,105,.32); }
+  body.theme-light .ops-status.st-delay { color: #b45309; background: rgba(180,83,9,.09); border-color: rgba(180,83,9,.32); }
+  body.theme-light .ops-status.st-cancel { color: #dc2626; background: rgba(220,38,38,.08); border-color: rgba(220,38,38,.32); }
+  body.theme-light .ops-status.st-divert { color: #6d28d9; background: rgba(109,40,217,.08); border-color: rgba(109,40,217,.32); }
+  body.theme-light .ops-status.st-departed, body.theme-light .ops-status.st-arrived { color: #1d4ed8; background: rgba(37,99,235,.08); border-color: rgba(37,99,235,.32); }
+  body.theme-light .ops-times .t-chg, body.theme-light .ops-times .t-plus { color: #b45309; }
+  body.theme-light .ops-empty { border-color: rgba(148,163,184,.45); }
+  body.theme-light .ops-official { border-color: rgba(37,99,235,.4); background: rgba(37,99,235,.07); color: #1d4ed8; }
+  body.theme-light .ops-keybox { background: #f1f5f9; border-color: rgba(148,163,184,.4); }
+  body.theme-light .ops-key-clear { border-color: rgba(220,38,38,.35); background: rgba(220,38,38,.05); color: #b91c1c; }
+
   /* 좁은 아이폰 화면(375~390px): 하단 버튼 4개가 줄바꿈·잘림·겹침 없이 한 줄에 들어가도록 압축 */
   @media (max-width: 400px) {
     .topbar { padding-left: 12px; padding-right: 12px; }
@@ -372,6 +527,12 @@
     .btn.icon { flex-basis: 46px; width: 46px; font-size: 17px; }
     .btn.orient-btn .compass { width: 24px; height: 24px; }
     .hint { font-size: 11px; padding: 7px 11px; }
+    .ops-banner { gap: 7px; padding: 7px 8px 7px 9px; }
+    .ops-banner-title { font-size: 11.5px; }
+    .ops-banner-stats { font-size: 12px; }
+    .ops-summary { gap: 5px; }
+    .ops-sum-value { font-size: 25px; }
+    .ops-sum.is-time .ops-sum-value { font-size: 21px; }
   }
 
   @media (min-width: 520px) {
@@ -429,6 +590,12 @@
       <div class="card-tip" id="cardTip"></div>
     </div>
   </section>
+  <button class="ops-banner" id="opsBanner" type="button" aria-label="실시간 결항·지연 운항 현황 열기">
+    <span class="ops-banner-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg></span>
+    <span class="ops-banner-main"><span class="ops-banner-title">운항 현황</span><span class="ops-banner-stats" id="opsBannerStats">CJU</span></span>
+    <span class="ops-banner-tag" id="opsBannerTag">미리보기</span>
+    <span class="ops-banner-chev" aria-hidden="true">›</span>
+  </button>
 </div>
 
 <div class="hint" id="hint"></div>
@@ -492,6 +659,57 @@
   <div class="sheet-note">입력한 항공편은 이 기기에 저장되어 비행기 모드에서도 유지됩니다.</div>
 </section>
 
+<div class="backdrop ops-backdrop" id="opsBackdrop"></div>
+
+<section class="sheet ops-sheet" id="opsSheet" aria-label="실시간 결항·지연">
+  <div class="sheet-handle"></div>
+  <div class="sheet-head ops-head">
+    <div class="ops-title-wrap">
+      <span class="sheet-title">실시간 결항·지연</span>
+      <span class="ops-mode" id="opsMode">미리보기 예시</span>
+    </div>
+    <div class="ops-head-actions">
+      <button class="ops-refresh" id="opsRefresh" type="button" aria-label="새로고침" title="새로고침">↻</button>
+      <button class="x-btn" id="opsClose" type="button" aria-label="닫기">✕</button>
+    </div>
+  </div>
+  <div class="ops-chips" id="opsChips" aria-label="공항 선택"></div>
+  <div class="ops-summary">
+    <div class="ops-sum"><div class="ops-sum-label">전체</div><div class="ops-sum-value" id="opsSumTotal">–</div></div>
+    <div class="ops-sum is-delay"><div class="ops-sum-label">지연</div><div class="ops-sum-value" id="opsSumDelay">–</div></div>
+    <div class="ops-sum is-cancel"><div class="ops-sum-label">결항</div><div class="ops-sum-value" id="opsSumCancel">–</div></div>
+    <div class="ops-sum is-time"><div class="ops-sum-label">기준시각</div><div class="ops-sum-value" id="opsSumTime">--:--</div></div>
+  </div>
+  <div class="ops-filter-row">
+    <div class="seg ops-dir" role="group" aria-label="출발·도착">
+      <button class="seg-btn" id="opsDirDep" type="button" aria-pressed="true">출발</button>
+      <button class="seg-btn" id="opsDirArr" type="button" aria-pressed="false">도착</button>
+    </div>
+    <button class="ops-toggle" id="opsOnlyIssues" type="button" aria-pressed="false"><span class="switch"></span>지연·결항만</button>
+  </div>
+  <div class="ops-search"><input class="input" id="opsSearch" type="search" placeholder="편명 검색 (예: 7C106)" autocomplete="off" spellcheck="false"></div>
+  <div class="ops-list-head"><span class="ops-list-title" id="opsListTitle"></span><span class="ops-list-count" id="opsListCount"></span></div>
+  <div class="ops-list" id="opsList"></div>
+  <div class="ops-foot">
+    <a class="ops-official" id="opsOfficial" href="https://www.airport.co.kr/jeju/main.do" target="_blank" rel="noopener">공식 한국공항공사 제주공항 안내 ↗</a>
+    <details class="ops-keybox" id="opsKeyBox">
+      <summary>API 키 설정 (기기 저장)</summary>
+      <div class="ops-keybody">
+        <p class="ops-keynote">공공데이터포털(data.go.kr)에서 발급받은 인증키를 <b>이 기기에만</b> 저장합니다. 소스 코드나 서버에는 넣지 않아요.</p>
+        <div class="ops-keyrow">
+          <input class="input" id="opsKeyInput" type="password" placeholder="serviceKey 붙여넣기" autocomplete="off" spellcheck="false">
+          <button class="ops-key-save" id="opsKeySave" type="button">저장</button>
+        </div>
+        <div class="ops-keyrow2">
+          <span class="ops-keystate" id="opsKeyState">저장된 키 없음 · 미리보기 예시로 보는 중</span>
+          <button class="ops-key-clear" id="opsKeyClear" type="button">키 지우기</button>
+        </div>
+      </div>
+    </details>
+    <div class="ops-note" id="opsNote"></div>
+  </div>
+</section>
+
 <section class="picker" id="picker" aria-label="공항 선택">
   <div class="picker-head">
     <button class="x-btn" id="pickerClose" type="button" aria-label="닫기">✕</button>
@@ -505,6 +723,6 @@
 </section>
 
 <script src="./mapdata.js?v=13"></script>
-<script src="./app.js?v=18"></script>
+<script src="./app.js?v=19"></script>
 </body>
 </html>

@@ -1940,9 +1940,491 @@
   canvas.addEventListener('dblclick', function (e) { zoomAt(e.clientX, e.clientY, 1.8); });
 
   /* ------------------------------------------------------------------ *
+   *  실시간 결항·지연 운항 현황 (v19)
+   *  · API: 한국공항공사 실시간 항공기 운항정보 (data.go.kr 15158625)
+   *    GET https://apis.data.go.kr/B551178/flight-status/info
+   *      ?serviceKey=...&schLineType=D&schIOType=O(출발)|I(도착)
+   *      &schAirCode=CJU&schStTime=0000&schEdTime=2359&type=json
+   *    (같은 서비스에 /arrival · /depart 도착·출발 결항지연 조회가 있고, /info는 게이트·항공사명·한글 상태까지 준다)
+   *  · 인증키는 공개 저장소·코드에 넣지 않고 이 기기의 localStorage에만 저장한다.
+   *  · 키가 없거나 아직 반영 전(코드 30)이면 '미리보기 예시' 데이터로 화면을 보여 준다.
+   * ------------------------------------------------------------------ */
+  var OPS_API_BASE = 'https://apis.data.go.kr/B551178/flight-status';
+  var OPS_KEY_STORE = 'flightTracker.dataGoKrKey.v1';
+  var OPS_SITES = { CJU: 'jeju', GMP: 'gimpo', PUS: 'gimhae', TAE: 'daegu', CJJ: 'cheongju', KWJ: 'gwangju', RSU: 'yeosu', USN: 'ulsan', POH: 'pohang', KUV: 'gunsan', WJU: 'wonju', YNY: 'yangyang', MWX: 'muan', HIN: 'sacheon' };
+  // 한국공항공사가 관리하는 국내 14개 공항(인천·강릉 제외)
+  var OPS_KAC = ['CJU', 'GMP', 'PUS', 'TAE', 'CJJ', 'KWJ', 'RSU', 'USN', 'POH', 'KUV', 'WJU', 'YNY', 'MWX', 'HIN'].map(function (code) {
+    var ap = AP_BY_CODE[code];
+    var full = ap ? ap.name : code;
+    return { code: code, full: full, short: full.replace(/(국제)?공항$/, ''), site: 'https://www.airport.co.kr/' + OPS_SITES[code] + '/main.do' };
+  });
+  var OPS_BY_CODE = {};
+  OPS_KAC.forEach(function (a) { OPS_BY_CODE[a.code] = a; });
+  var OPS_STATUS_LABEL = { ontime: '정시', delay: '지연', cancel: '결항', divert: '회항', departed: '출발', arrived: '도착' };
+  var OPS_PREVIEW_TIME = '14:28';
+  // 미리보기 예시 — 2026-12-25 14:28 기준 제주공항 실제 수치(출발 283편·지연 81·결항 1 / 도착 261편·지연 20·결항 2)와
+  // 실제 편명 몇 개(KE1711 청주→제주, 7C702 제주→대구, KE1208 제주→김포)를 바탕으로 만든 화면용 목록.
+  // [편명, 항공사, 상대공항코드, 상대공항명, 예정(HHMM), 변경(HHMM), 탑승구, 상태]
+  var OPS_PREVIEW_CJU = {
+    dep: {
+      total: 283, delay: 81, cancel: 1,
+      rows: [
+        ['7C106', '제주항공', 'GMP', '김포', '1405', '1500', '12', 'delay'],
+        ['ZE218', '이스타항공', 'GMP', '김포', '1410', '1410', '9', 'departed'],
+        ['7C702', '제주항공', 'TAE', '대구', '1415', '1505', '14', 'delay'],
+        ['LJ306', '진에어', 'GMP', '김포', '1420', '1422', '7', 'departed'],
+        ['KE1208', '대한항공', 'GMP', '김포', '1420', '1515', '4', 'delay'],
+        ['KE1206', '대한항공', 'GMP', '김포', '1430', '1430', '5', 'ontime'],
+        ['TW716', '티웨이항공', 'GMP', '김포', '1435', '1505', '6', 'delay'],
+        ['7C504', '제주항공', 'KWJ', '광주', '1450', '1450', '11', 'ontime'],
+        ['RS904', '에어서울', 'GMP', '김포', '1455', '1535', '13', 'delay'],
+        ['BX8104', '에어부산', 'PUS', '부산', '1500', '1500', '15', 'ontime'],
+        ['ZE984', '이스타항공', 'CJJ', '청주', '1510', '', '', 'cancel'],
+        ['7C136', '제주항공', 'GMP', '김포', '1520', '1545', '16', 'delay'],
+        ['TW996', '티웨이항공', 'PUS', '부산', '1530', '1530', '17', 'ontime'],
+        ['LJ438', '진에어', 'TAE', '대구', '1540', '1540', '18', 'ontime']
+      ]
+    },
+    arr: {
+      total: 261, delay: 20, cancel: 2,
+      rows: [
+        ['BX8101', '에어부산', 'PUS', '부산', '1350', '1355', '3', 'arrived'],
+        ['7C502', '제주항공', 'KWJ', '광주', '1410', '1410', '4', 'arrived'],
+        ['KE1711', '대한항공', 'CJJ', '청주', '1415', '1510', '3', 'delay'],
+        ['ZE201', '이스타항공', 'GMP', '김포', '1420', '1420', '4', 'arrived'],
+        ['KE1209', '대한항공', 'GMP', '김포', '1425', '1427', '5', 'arrived'],
+        ['OZ8960', '아시아나항공', 'GMP', '김포', '1435', '1510', '2', 'delay'],
+        ['LJ310', '진에어', 'GMP', '김포', '1450', '', '', 'cancel'],
+        ['TW706', '티웨이항공', 'GMP', '김포', '1500', '1545', '6', 'delay'],
+        ['7C104', '제주항공', 'GMP', '김포', '1520', '', '', 'cancel'],
+        ['RS921', '에어서울', 'GMP', '김포', '1530', '', '1', 'divert'],
+        ['TW722', '티웨이항공', 'TAE', '대구', '1540', '1540', '1', 'ontime'],
+        ['ZE224', '이스타항공', 'CJJ', '청주', '1550', '1550', '4', 'ontime']
+      ]
+    }
+  };
+  var OPS_PREVIEW_POOL = [
+    ['KE1201', '대한항공'], ['7C121', '제주항공'], ['TW711', '티웨이항공'], ['LJ321', '진에어'],
+    ['ZE211', '이스타항공'], ['BX8102', '에어부산'], ['OZ8901', '아시아나항공'], ['RS903', '에어서울']
+  ];
+
+  var opsState = {
+    airport: 'CJU', dir: 'dep', onlyIssues: false, query: '',
+    view: 'preview', loading: false, sysCode: '', errMsg: '',
+    rows: [], total: 0, delay: 0, cancel: 0, ts: OPS_PREVIEW_TIME
+  };
+  var opsReqId = 0;
+
+  function opsEscape(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function opsPad2(n) { return n < 10 ? '0' + n : '' + n; }
+  function opsFmtTime(hhmm) {
+    var d = String(hhmm || '').replace(/[^0-9]/g, '');
+    if (d.length < 4) return '--:--';
+    return d.slice(0, 2) + ':' + d.slice(2, 4);
+  }
+  function opsFmtClock(dt) {
+    var d = dt instanceof Date ? dt : new Date(dt);
+    return opsPad2(d.getHours()) + ':' + opsPad2(d.getMinutes());
+  }
+  function opsDiffMin(a, b) {
+    var x = String(a || '').replace(/[^0-9]/g, ''), y = String(b || '').replace(/[^0-9]/g, '');
+    if (x.length < 4 || y.length < 4) return null;
+    var m1 = parseInt(x.slice(0, 2), 10) * 60 + parseInt(x.slice(2, 4), 10);
+    var m2 = parseInt(y.slice(0, 2), 10) * 60 + parseInt(y.slice(2, 4), 10);
+    var d = m2 - m1;
+    if (d < -720) d += 1440;
+    return d;
+  }
+  function opsStatusFrom(rmkKor, rmkEng, std, etd) {
+    var k = String(rmkKor || '') + ' ' + String(rmkEng || '');
+    if (/결항|CANCEL/i.test(k)) return 'cancel';
+    if (/회항|DIVERT/i.test(k)) return 'divert';
+    if (/지연|DELAY/i.test(k)) return 'delay';
+    if (/출발|DEPART/i.test(k)) return 'departed';
+    if (/도착|ARRIV/i.test(k)) return 'arrived';
+    var d = opsDiffMin(std, etd);
+    if (d != null && d >= 15) return 'delay';
+    return 'ontime';
+  }
+  function opsLoadKey() { try { return String(localStorage.getItem(OPS_KEY_STORE) || ''); } catch (e) { return ''; } }
+  function opsSaveKey(v) { try { localStorage.setItem(OPS_KEY_STORE, v); } catch (e) { /* 저장소 막혀도 동작 */ } }
+  function opsClearKey() { try { localStorage.removeItem(OPS_KEY_STORE); } catch (e) { /* 무시 */ } }
+  function opsMaskKey(k) {
+    var s = String(k || '');
+    if (s.length <= 10) return s.slice(0, 2) + '••••';
+    return s.slice(0, 4) + '••••••' + s.slice(-4);
+  }
+  function opsAutoAirport() {
+    if (OPS_BY_CODE[settings.from]) return settings.from;
+    if (OPS_BY_CODE[settings.to]) return settings.to;
+    return 'CJU';
+  }
+  function opsPreviewOther(code, dir) {
+    var ap = OPS_BY_CODE[code] || OPS_KAC[0];
+    var hubs = ['GMP', 'CJU', 'PUS', 'TAE', 'CJJ'].filter(function (c) { return c !== code; });
+    var stMin = dir === 'dep'
+      ? ['departed', 'delay', 'ontime', 'delay', 'ontime', 'cancel', 'ontime', 'delay']
+      : ['arrived', 'delay', 'arrived', 'delay', 'arrived', 'cancel', 'ontime', 'divert'];
+    var sched = ['0910', '0940', '1015', '1045', '1120', '1150', '1220', '1250'];
+    var est = dir === 'dep'
+      ? ['0910', '1015', '1015', '1130', '1120', '1150', '1220', '1310']
+      : ['0910', '1020', '1015', '1135', '1122', '1150', '1230', '1250'];
+    var gate = ['3', '5', '', '7', '9', '2', '', '4'];
+    var rows = [], delay = 0, cancel = 0;
+    for (var i = 0; i < OPS_PREVIEW_POOL.length; i++) {
+      var hub = OPS_BY_CODE[hubs[i % hubs.length]];
+      rows.push({
+        flight: OPS_PREVIEW_POOL[i][0], airline: OPS_PREVIEW_POOL[i][1],
+        from: dir === 'dep' ? { code: ap.code, name: ap.short } : { code: hub.code, name: hub.short },
+        to: dir === 'dep' ? { code: hub.code, name: hub.short } : { code: ap.code, name: ap.short },
+        sched: sched[i], est: est[i], gate: gate[i], status: stMin[i]
+      });
+      if (stMin[i] === 'delay') delay++;
+      if (stMin[i] === 'cancel') cancel++;
+    }
+    return { rows: rows, total: rows.length, delay: delay, cancel: cancel };
+  }
+  function opsPreviewData(code, dir) {
+    if (code === 'CJU') {
+      var f = OPS_PREVIEW_CJU[dir];
+      var rows = f.rows.map(function (r) {
+        return {
+          flight: r[0], airline: r[1],
+          from: dir === 'dep' ? { code: 'CJU', name: '제주' } : { code: r[2], name: r[3] },
+          to: dir === 'dep' ? { code: r[2], name: r[3] } : { code: 'CJU', name: '제주' },
+          sched: r[4], est: r[5], gate: r[6], status: r[7]
+        };
+      });
+      return { rows: rows, total: f.total, delay: f.delay, cancel: f.cancel };
+    }
+    return opsPreviewOther(code, dir);
+  }
+  function opsUsePreview(code, dir) {
+    var d = opsPreviewData(code, dir);
+    opsState.view = 'preview';
+    opsState.rows = d.rows; opsState.total = d.total; opsState.delay = d.delay; opsState.cancel = d.cancel;
+    opsState.ts = OPS_PREVIEW_TIME;
+  }
+  // /info 응답 item → 화면 공통 형식
+  function opsNormInfo(it) {
+    var io = String(it.io || '').toUpperCase();
+    var my = String(it.airport || '').toUpperCase();
+    var other = String(it.city || '').toUpperCase();
+    return {
+      flight: String(it.airFln || '').trim(),
+      airline: String(it.airlineKorean || '').trim(),
+      from: io === 'O' ? { code: my, name: String(it.boardingKor || my) } : { code: other, name: String(it.boardingKor || other) },
+      to: io === 'O' ? { code: other, name: String(it.arrivedKor || other) } : { code: my, name: String(it.arrivedKor || my) },
+      sched: String(it.std || '').replace(/[^0-9]/g, ''),
+      est: String(it.etd || '').replace(/[^0-9]/g, ''),
+      gate: String(it.gate == null ? '' : it.gate).trim(),
+      status: opsStatusFrom(it.rmkKor, it.rmkEng, it.std, it.etd)
+    };
+  }
+  // 실제 API 호출 — 브라우저 직접 호출(CORS 허용: https://myounguk.github.io) · 페이지 이어받기 최대 10장
+  function opsFetchLive(code, dir, done) {
+    var key = opsLoadKey();
+    // data.go.kr '일반 인증키'는 이미 URL 인코딩된 형태라 %가 들어 있으면 그대로 쓴다
+    var sk = key.indexOf('%') >= 0 ? key : encodeURIComponent(key);
+    var base = OPS_API_BASE + '/info?serviceKey=' + sk + '&schLineType=D&schIOType=' + (dir === 'dep' ? 'O' : 'I')
+      + '&schAirCode=' + encodeURIComponent(code) + '&schStTime=0000&schEdTime=2359&type=json';
+    var all = [], total = 0, pages = 0;
+    function next() {
+      pages++;
+      fetch(base + '&pageNo=' + pages + '&numOfRows=200', { method: 'GET' }).then(function (res) {
+        return res.text().then(function (txt) {
+          var json = null;
+          try { json = JSON.parse(txt); } catch (e) { json = null; }
+          return { status: res.status, json: json };
+        });
+      }).then(function (r) {
+        if (!r.json) { done({ ok: false, code: 'PARSE', msg: '응답을 읽지 못했어요 (HTTP ' + r.status + ')' }); return; }
+        var svc = r.json.OpenAPI_ServiceResponse;
+        if (svc) {
+          var h = svc.cmmMsgHeader || {};
+          done({ ok: false, sysCode: String(h.returnReasonCode || ''), msg: String(h.returnAuthMsg || h.errMsg || ''), httpStatus: r.status });
+          return;
+        }
+        var resp = r.json.response || {};
+        var hdr = resp.header || {};
+        if (String(hdr.resultCode) !== '00') {
+          done({ ok: false, sysCode: String(hdr.resultCode == null ? '' : hdr.resultCode), msg: String(hdr.resultMsg || ''), httpStatus: r.status });
+          return;
+        }
+        var body = resp.body || {};
+        var raw = body.items && body.items.item ? body.items.item : [];
+        if (!Array.isArray(raw)) raw = raw && raw.airFln ? [raw] : [];
+        total = Number(body.totalCount) || raw.length;
+        raw.forEach(function (it) { all.push(opsNormInfo(it)); });
+        if (all.length < total && raw.length > 0 && pages < 10) { next(); return; }
+        done({ ok: true, rows: all, total: Math.max(total, all.length), ts: new Date() });
+      }).catch(function (err) {
+        done({ ok: false, code: 'NETWORK', msg: String((err && err.message) || err || '') });
+      });
+    }
+    next();
+  }
+  function opsRefresh(manual) {
+    var code = opsState.airport, dir = opsState.dir;
+    opsState.errMsg = ''; opsState.sysCode = '';
+    var key = opsLoadKey();
+    if (!key) {
+      opsReqId++;
+      opsState.loading = false;
+      opsUsePreview(code, dir);
+      renderOps(); updateOpsBanner();
+      if (manual) showToast('미리보기 예시를 다시 불러왔어요');
+      return;
+    }
+    var reqId = ++opsReqId;
+    opsState.loading = true;
+    renderOps();
+    opsFetchLive(code, dir, function (res) {
+      if (reqId !== opsReqId) return; // 그사이 다른 공항·방향을 눌렀으면 무시
+      opsState.loading = false;
+      if (res.ok) {
+        var d = 0, c = 0;
+        res.rows.forEach(function (r) { if (r.status === 'delay') d++; else if (r.status === 'cancel') c++; });
+        opsState.view = 'live'; opsState.rows = res.rows; opsState.total = res.total;
+        opsState.delay = d; opsState.cancel = c; opsState.ts = res.ts;
+      } else {
+        opsState.sysCode = res.sysCode || res.code || '';
+        opsState.errMsg = res.msg || '';
+        opsUsePreview(code, dir);
+      }
+      renderOps(); updateOpsBanner();
+      if (manual) {
+        if (opsState.view === 'live') showToast('실시간 운항정보를 불러왔어요');
+        else if (opsState.sysCode === '30') showToast('인증키 반영 대기 중이에요 · 지금은 예시로 표시');
+        else showToast('불러오지 못해 미리보기 예시로 표시해요');
+      }
+    });
+  }
+  function renderOpsChips() {
+    var chips = document.querySelectorAll('#opsChips .ops-chip');
+    for (var i = 0; i < chips.length; i++) {
+      chips[i].setAttribute('aria-pressed', chips[i].getAttribute('data-code') === opsState.airport ? 'true' : 'false');
+    }
+  }
+  function opsSetAirport(code) {
+    if (!OPS_BY_CODE[code] || opsState.airport === code) return;
+    opsState.airport = code;
+    renderOpsChips();
+    opsRefresh(false);
+  }
+  function opsSetDir(dir) {
+    if (opsState.dir === dir) return;
+    opsState.dir = dir;
+    opsRefresh(false);
+  }
+  function renderOpsList() {
+    var box = $('opsList');
+    var q = String(opsState.query || '').trim().toUpperCase().replace(/\s+/g, '');
+    var my = String(settings.flight || '').trim().toUpperCase().replace(/\s+/g, '');
+    var rows = opsState.rows.slice();
+    if (opsState.onlyIssues) rows = rows.filter(function (r) { return r.status === 'delay' || r.status === 'cancel' || r.status === 'divert'; });
+    if (q) rows = rows.filter(function (r) {
+      return (r.flight || '').toUpperCase().indexOf(q) >= 0 || (r.airline || '').toUpperCase().indexOf(q) >= 0
+        || (r.from.code + r.to.code) === q || (r.from.code + '→' + r.to.code) === q;
+    });
+    // 저장된 편명이 목록에 있으면 맨 위로 고정, 나머지는 예정시각 순
+    rows.sort(function (a, b) {
+      var am = my && String(a.flight).toUpperCase() === my ? 0 : 1;
+      var bm = my && String(b.flight).toUpperCase() === my ? 0 : 1;
+      if (am !== bm) return am - bm;
+      return String(a.sched).localeCompare(String(b.sched));
+    });
+    var count = '';
+    if (opsState.loading) count = '불러오는 중…';
+    else if (opsState.total !== opsState.rows.length) count = (opsState.view === 'live' ? '' : '예시 ') + rows.length + '편 표시 · 전체 ' + opsState.total + '편';
+    else count = (opsState.view === 'live' ? '' : '예시 ') + rows.length + '편';
+    if (opsState.onlyIssues || q) count = rows.length + '편 / 전체 목록 ' + opsState.rows.length + '편';
+    $('opsListCount').textContent = opsState.loading ? count : count;
+    if (!rows.length) {
+      box.innerHTML = '<div class="ops-empty">' + (opsState.onlyIssues ? '지연·결항 편이 없어요 ✈️' : q ? '편명·항공사를 찾지 못했어요.' : '표시할 항공편이 없어요.') + '</div>';
+      return;
+    }
+    var gateWord = opsState.dir === 'dep' ? '탑승구' : '게이트';
+    var html = '';
+    rows.forEach(function (r) {
+      var st = OPS_STATUS_LABEL[r.status] ? r.status : 'ontime';
+      var isMine = my && String(r.flight).toUpperCase() === my;
+      var sched = opsFmtTime(r.sched), est = opsFmtTime(r.est);
+      var diff = opsDiffMin(r.sched, r.est);
+      var times;
+      if (st === 'cancel') {
+        times = '예정 <b>' + sched + '</b><em>·</em><span class="t-chg">운항 취소</span>';
+      } else if (r.est && est !== sched && diff != null) {
+        var word = (st === 'delay' || st === 'divert') ? '변경' : '실제';
+        var plus = (st === 'delay' || st === 'divert') && diff > 0 ? ' <span class="t-plus">(+' + diff + '분)</span>' : '';
+        times = '예정 <b class="t-old">' + sched + '</b><em>→</em><span>' + word + '</span> <b class="t-chg">' + est + '</b>' + plus;
+      } else {
+        times = '예정 <b>' + sched + '</b>';
+      }
+      html += '<article class="ops-card' + (isMine ? ' is-mine' : '') + '">'
+        + '<div class="ops-card-top">'
+        + '<span class="ops-flight">' + opsEscape(r.flight) + '</span>'
+        + (isMine ? '<span class="ops-mine-tag">내 항공편</span>' : '')
+        + '<span class="ops-airline">' + opsEscape(r.airline) + '</span>'
+        + '<span class="ops-status st-' + st + '">' + OPS_STATUS_LABEL[st] + '</span>'
+        + '</div>'
+        + '<div class="ops-card-mid"><span class="ops-route">' + opsEscape(r.from.code) + '<i>→</i>' + opsEscape(r.to.code) + '</span>'
+        + '<span class="ops-route-names">' + opsEscape(r.from.name) + ' → ' + opsEscape(r.to.name) + '</span></div>'
+        + '<div class="ops-card-bot"><span class="ops-times">' + times + '</span>'
+        + '<span class="ops-gate">' + gateWord + ' <b>' + (r.gate ? opsEscape(r.gate) : '–') + '</b></span></div>'
+        + '</article>';
+    });
+    box.innerHTML = html;
+  }
+  function renderOps() {
+    renderOpsChips();
+    var mode = $('opsMode');
+    mode.className = 'ops-mode';
+    if (opsState.loading) { mode.textContent = '불러오는 중…'; }
+    else if (opsState.view === 'live') { mode.classList.add('live'); mode.textContent = '실시간'; }
+    else if (opsState.sysCode === '30') { mode.classList.add('err'); mode.textContent = '인증키 반영 대기(30) · 예시'; }
+    else if (opsState.sysCode || opsState.errMsg) { mode.classList.add('err'); mode.textContent = '연결 오류' + (opsState.sysCode ? '(' + opsState.sysCode + ')' : '') + ' · 예시'; }
+    else { mode.textContent = '미리보기 예시'; }
+    $('opsRefresh').classList.toggle('is-busy', !!opsState.loading);
+
+    $('opsSumTotal').textContent = opsState.total;
+    $('opsSumDelay').textContent = opsState.delay;
+    $('opsSumCancel').textContent = opsState.cancel;
+    $('opsSumTime').textContent = opsState.loading ? '…' : (opsState.view === 'live' ? opsFmtClock(opsState.ts) : String(opsState.ts));
+
+    $('opsDirDep').setAttribute('aria-pressed', opsState.dir === 'dep' ? 'true' : 'false');
+    $('opsDirArr').setAttribute('aria-pressed', opsState.dir === 'arr' ? 'true' : 'false');
+    $('opsOnlyIssues').setAttribute('aria-pressed', opsState.onlyIssues ? 'true' : 'false');
+
+    var ap = OPS_BY_CODE[opsState.airport] || OPS_KAC[0];
+    $('opsListTitle').textContent = ap.full + ' · ' + (opsState.dir === 'dep' ? '출발' : '도착') + (opsState.onlyIssues ? ' · 지연·결항만' : '');
+    var link = $('opsOfficial');
+    link.href = ap.site;
+    link.textContent = '공식 한국공항공사 ' + ap.short + '공항 안내 ↗';
+
+    var key = opsLoadKey();
+    $('opsKeyState').textContent = key ? ('키 저장됨 · ' + opsMaskKey(key)) : '저장된 키 없음 · 미리보기 예시로 보는 중';
+    $('opsKeyClear').style.display = key ? '' : 'none';
+
+    var note = $('opsNote');
+    if (opsState.loading) note.textContent = '한국공항공사 실시간 운항정보를 불러오는 중이에요…';
+    else if (opsState.view === 'live') note.textContent = '한국공항공사 실시간 항공기 운항정보 · ' + opsState.rows.length + '편 표시 (기준 ' + opsFmtClock(opsState.ts) + ') · 공항·방향을 바꾸면 새로 불러와요';
+    else if (opsState.sysCode === '30') note.textContent = '방금 발급받은 인증키는 공공데이터포털에 반영되기까지 시간이 걸려요(코드 30). 지금은 ' + (opsState.airport === 'CJU' ? '오늘 14:28 제주공항 수치로 만든 ' : '') + '미리보기 예시를 보여드려요.';
+    else if (opsState.sysCode || opsState.errMsg) note.textContent = '실시간 정보를 불러오지 못했어요' + (opsState.errMsg ? ' (' + opsState.errMsg + ')' : '') + '. 지금은 미리보기 예시예요.';
+    else if (opsState.airport === 'CJU') note.textContent = '미리보기 예시예요 — 오늘 14:28 제주공항 실제 수치(' + (opsState.dir === 'dep' ? '출발 283편·지연 81·결항 1' : '도착 261편·지연 20·결항 2') + ')를 바탕으로 만든 화면용 데이터이고, API 키를 연결하면 실제 운항정보가 표시돼요.';
+    else note.textContent = '미리보기 예시예요 — 이 공항은 화면 확인용 짧은 예시이고, API 키를 연결하면 실제 운항정보가 표시돼요.';
+    renderOpsList();
+  }
+  function updateOpsBanner() {
+    if (!$('opsBanner')) return;
+    var ap = OPS_BY_CODE[opsState.airport] || OPS_KAC[0];
+    var html = '<span class="ob-code">' + ap.code + '</span>';
+    if (opsState.delay > 0 || opsState.cancel > 0) {
+      if (opsState.delay > 0) html += '<span class="ob-sep">·</span>지연 <span class="ob-delay">' + opsState.delay + '</span>';
+      if (opsState.cancel > 0) html += '<span class="ob-sep">·</span>결항 <span class="ob-cancel">' + opsState.cancel + '</span>';
+    } else {
+      html += '<span class="ob-sep">·</span>지연·결항 없음';
+    }
+    $('opsBannerStats').innerHTML = html;
+    var tag = $('opsBannerTag');
+    if (opsState.view === 'live') { tag.textContent = '실시간'; tag.classList.add('live'); }
+    else { tag.textContent = '미리보기'; tag.classList.remove('live'); }
+  }
+  function openOpsSheet() {
+    var auto = opsAutoAirport();
+    var changed = auto !== opsState.airport;
+    opsState.airport = auto;
+    opsState.dir = 'dep';
+    opsState.onlyIssues = false;
+    opsState.query = '';
+    $('opsSearch').value = '';
+    $('opsSearch').placeholder = settings.flight ? ('편명 검색 (예: ' + settings.flight + ')') : '편명 검색 (예: 7C106)';
+    $('opsSheet').classList.add('show');
+    $('opsBackdrop').classList.add('show');
+    $('opsSheet').scrollTop = 0;
+    if (changed || opsState.view === 'preview') opsRefresh(false);
+    else renderOps();
+  }
+  function closeOpsSheet() {
+    $('opsSheet').classList.remove('show');
+    $('opsBackdrop').classList.remove('show');
+    var s = $('opsSearch'); if (s) s.blur();
+  }
+  // 1회 탭 자동 키 입력 — #opskey=<URL 인코딩된 인증키> 로 앱을 열면 이 기기의 localStorage에만 저장하고
+  //   주소창에서 해시를 즉시 지운 뒤(history.replaceState) 토스트 안내와 함께 /info 실시간 조회를 실행한다.
+  //   키 값은 소스·저장소·로그 어디에도 남기지 않는다.
+  function opsConsumeKeyHash() {
+    var h = String(window.location.hash || '');
+    var m = h.match(/(?:^#|[?&])opskey=([^&]*)/);
+    if (!m) return false;
+    var key = '';
+    try { key = decodeURIComponent(m[1]).trim(); } catch (e) { key = String(m[1] || '').trim(); }
+    try { history.replaceState(null, '', window.location.pathname + window.location.search); } catch (e) { /* 주소창 정리 실패해도 저장은 계속 */ }
+    if (!key) return false;
+    opsSaveKey(key);
+    return true;
+  }
+  function opsHandleKeyHash() {
+    if (!opsConsumeKeyHash()) return false;
+    showToast('API 키가 이 기기에 저장됐어요');
+    renderOps();
+    opsRefresh(false);
+    return true;
+  }
+  function opsInit() {
+    var box = $('opsChips');
+    if (box) {
+      OPS_KAC.forEach(function (a) {
+        var b = document.createElement('button');
+        b.type = 'button'; b.className = 'ops-chip';
+        b.setAttribute('data-code', a.code);
+        b.setAttribute('aria-pressed', 'false');
+        b.innerHTML = '<span>' + opsEscape(a.short) + '</span><b>' + a.code + '</b>';
+        b.addEventListener('click', function () { opsSetAirport(a.code); });
+        box.appendChild(b);
+      });
+    }
+    opsState.airport = opsAutoAirport();
+    opsState.dir = 'dep';
+    opsUsePreview(opsState.airport, 'dep');
+    updateOpsBanner();
+    renderOps();
+    if (opsHandleKeyHash()) return;
+    if (opsLoadKey()) opsRefresh(false);
+  }
+
+  /* ------------------------------------------------------------------ *
    *  이벤트 연결
    * ------------------------------------------------------------------ */
   $('card').addEventListener('click', function () { if (capture) exitCapture(); else openSheet(); });
+  $('opsBanner').addEventListener('click', openOpsSheet);
+  $('opsClose').addEventListener('click', closeOpsSheet);
+  $('opsBackdrop').addEventListener('click', closeOpsSheet);
+  $('opsRefresh').addEventListener('click', function () { opsRefresh(true); });
+  $('opsDirDep').addEventListener('click', function () { opsSetDir('dep'); });
+  $('opsDirArr').addEventListener('click', function () { opsSetDir('arr'); });
+  $('opsOnlyIssues').addEventListener('click', function () {
+    opsState.onlyIssues = !opsState.onlyIssues;
+    $('opsOnlyIssues').setAttribute('aria-pressed', opsState.onlyIssues ? 'true' : 'false');
+    renderOpsList();
+  });
+  $('opsSearch').addEventListener('input', function () { opsState.query = this.value || ''; renderOpsList(); });
+  $('opsKeySave').addEventListener('click', function () {
+    var v = String($('opsKeyInput').value || '').trim();
+    if (!v) { showToast('인증키를 붙여넣어 주세요'); $('opsKeyInput').focus(); return; }
+    opsSaveKey(v);
+    $('opsKeyInput').value = '';
+    opsRefresh(true);
+  });
+  $('opsKeyClear').addEventListener('click', function () {
+    opsClearKey();
+    opsRefresh(false);
+    showToast('저장된 인증키를 지웠어요 · 미리보기 예시로 보여드려요');
+  });
   $('btnCollapse').addEventListener('click', function (e) {
     e.stopPropagation();
     if (capture) return;
@@ -2066,6 +2548,9 @@
   setNeedle(mapRotDeg);
   fitRoute();
   updateBadge();
+  opsInit();
+  // 앱이 이미 열려 있을 때 #opskey= 링크로 들어와도 같은 방식으로 저장·해시 제거
+  window.addEventListener('hashchange', opsHandleKeyHash);
   startGps();
   requestAnimationFrame(loop);
 

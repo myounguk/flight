@@ -7,12 +7,15 @@
         app.js?v=17 캐시 버스팅, flight-tracker- 접두사 캐시만 정리.
    v18: 탑승권 사진으로 항공편 자동 입력 — 로컬 바코드 디코더(vendor/zxing.min.js, IATA BCBP QR·PDF417·Aztec) +
         필요할 때만 동적 로드하는 OCR(tesseract.js) · 사진은 기기 밖으로 전송하지 않음 ·
-        app.js?v=18 캐시 버스팅, vendor/zxing.min.js 사전 캐시, flight-tracker- 접두사 캐시만 정리. */
-const CACHE = 'flight-tracker-v18';
+        app.js?v=18 캐시 버스팅, vendor/zxing.min.js 사전 캐시, flight-tracker- 접두사 캐시만 정리.
+   v19: 실시간 결항·지연 운항 현황(화면 틀) — 메인 카드 아래 컴팩트 '운항 현황' 배너 + 바텀시트(공항 칩·요약 4칸·출발/도착·지연결항만·편명 검색·항공편 카드),
+        한국공항공사 실시간 항공기 운항정보(/info) 호출 · 인증키는 localStorage에만 저장 · 키 없음/코드 30이면 '미리보기 예시' ·
+        app.js?v=19 캐시 버스팅, flight-tracker- 접두사 캐시만 정리. */
+const CACHE = 'flight-tracker-v19';
 const ASSETS = [
   './',
   './index.html',
-  './app.js?v=18',
+  './app.js?v=19',
   './mapdata.js?v=13',
   './vendor/zxing.min.js',
   './manifest.json',
