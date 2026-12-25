@@ -2234,17 +2234,20 @@
         done({ ok: false, sysCode: e.sysCode || e.code || '', msg: e.msg || '', httpStatus: e.httpStatus });
         return;
       }
-      var seen = {}, rows = [], total = 0;
+      var seen = {}, rows = [], apiTotal = 0, rawCount = 0;
       okParts.forEach(function (part) {
-        total += part.total;
+        apiTotal += part.total;
+        rawCount += part.rows.length;
         part.rows.forEach(function (it) {
           var nr = opsNormInfo(it);
           var k = nr.flight + '|' + nr.airline + '|' + nr.sched + '|' + nr.from.code + '|' + nr.to.code;
-          if (seen[k]) return; // 페이지를 넘겨 받는 사이 데이터가 바뀌어 같은 편이 두 번 와도 한 번만
+          if (seen[k]) return; // API가 같은 편을 두 번 보내거나 페이지를 넘겨 받는 사이 데이터가 바뀐 경우 한 번만 표시
           seen[k] = 1; rows.push(nr);
         });
       });
-      done({ ok: true, rows: rows, total: Math.max(total, rows.length), ts: new Date() });
+      // 전부 받아 왔으면 실제 표시 편수(중복 제거 후)를 전체로, 일부 페이지가 실패했으면 API의 totalCount 합을 전체로 둔다
+      var total = rawCount >= apiTotal ? rows.length : Math.max(apiTotal, rows.length);
+      done({ ok: true, rows: rows, total: total, ts: new Date() });
     }).catch(function (err) {
       done({ ok: false, code: 'NETWORK', msg: String((err && err.message) || err || '') });
     });
