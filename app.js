@@ -1940,12 +1940,15 @@
   canvas.addEventListener('dblclick', function (e) { zoomAt(e.clientX, e.clientY, 1.8); });
 
   /* ------------------------------------------------------------------ *
-   *  실시간 결항·지연 운항 현황 (v19)
+   *  실시간 결항·지연 운항 현황 (v19 → v20)
    *  · API: 한국공항공사 실시간 항공기 운항정보 (data.go.kr 15158625)
    *    GET https://apis.data.go.kr/B551178/flight-status/info
-   *      ?serviceKey=...&schLineType=D&schIOType=O(출발)|I(도착)
-   *      &schAirCode=CJU&schStTime=0000&schEdTime=2359&type=json
+   *      ?serviceKey=...&schLineType=D|I&schIOType=O(출발)|I(도착)
+   *      &schAirCode=CJU&schStTime=0000&schEdTime=2359&numOfRows=100&pageNo=1&type=json
    *    (같은 서비스에 /arrival · /depart 도착·출발 결항지연 조회가 있고, /info는 게이트·항공사명·한글 상태까지 준다)
+   *  · v20 실응답 대응: 실측 2026-12-25 — numOfRows는 100까지만 정상(00), 101 이상은 코드 04(HTTP_ERROR),
+   *    생략하면 10편만 온다. → 페이지당 100편으로 1페이지에서 totalCount를 받고 남은 페이지를 병렬로 이어 받는다.
+   *    국내선(D)·국제선(I)을 함께 모아 전체·지연·결항을 집계한다(하루치 제주 출발 296편 = 4회 호출, 약 1.5~2초).
    *  · 인증키는 공개 저장소·코드에 넣지 않고 이 기기의 localStorage에만 저장한다.
    *  · 키가 없거나 아직 반영 전(코드 30)이면 '미리보기 예시' 데이터로 화면을 보여 준다.
    * ------------------------------------------------------------------ */
@@ -1960,7 +1963,7 @@
   });
   var OPS_BY_CODE = {};
   OPS_KAC.forEach(function (a) { OPS_BY_CODE[a.code] = a; });
-  var OPS_STATUS_LABEL = { ontime: '정시', delay: '지연', cancel: '결항', divert: '회항', departed: '출발', arrived: '도착' };
+  var OPS_STATUS_LABEL = { ontime: '정시', delay: '지연', cancel: '결항', divert: '회항', departed: '출발', arrived: '도착', sched: '예정' };
   var OPS_PREVIEW_TIME = '14:28';
   // 미리보기 예시 — 2026-12-25 14:28 기준 제주공항 실제 수치(출발 283편·지연 81·결항 1 / 도착 261편·지연 20·결항 2)와
   // 실제 편명 몇 개(KE1711 청주→제주, 7C702 제주→대구, KE1208 제주→김포)를 바탕으로 만든 화면용 목록.
@@ -2039,16 +2042,22 @@
     if (d < -720) d += 1440;
     return d;
   }
+  // rmkKor/rmkEng 실제 값(2026-12-25 실측): 출발·DEPARTED, 도착·ARRIVED, 착륙·LANDING, 지연·DELAY,
+  //   결항·CANCELED(사전결항 포함), 마감예정·FINAL CALL, 수속중·PROCESSING, 수속중단·HOLD, 탑승중·BOARDING,
+  //   탑승구 변경, 탑승장 입장, 수하물 투입 중, 또는 비어 있음(예정 편)
   function opsStatusFrom(rmkKor, rmkEng, std, etd) {
     var k = String(rmkKor || '') + ' ' + String(rmkEng || '');
-    if (/결항|CANCEL/i.test(k)) return 'cancel';
+    if (/결항|취소|CANCEL/i.test(k)) return 'cancel';
     if (/회항|DIVERT/i.test(k)) return 'divert';
     if (/지연|DELAY/i.test(k)) return 'delay';
     if (/출발|DEPART/i.test(k)) return 'departed';
-    if (/도착|ARRIV/i.test(k)) return 'arrived';
+    if (/도착|착륙|ARRIV|LAND/i.test(k)) return 'arrived';
+    // 수속중·마감예정·탑승중·수속중단·탑승구 변경 등 출발 전 상태는 배지에 rmkKor 원문을 그대로 보여 준다
+    if (String(rmkKor || '').trim()) return 'sched';
+    // 상태가 비어 있는 예정 편: 변경·실제 시각이 예정보다 15분 이상 늦으면 지연으로 본다
     var d = opsDiffMin(std, etd);
     if (d != null && d >= 15) return 'delay';
-    return 'ontime';
+    return 'sched';
   }
   function opsLoadKey() { try { return String(localStorage.getItem(OPS_KEY_STORE) || ''); } catch (e) { return ''; } }
   function opsSaveKey(v) { try { localStorage.setItem(OPS_KEY_STORE, v); } catch (e) { /* 저장소 막혀도 동작 */ } }
@@ -2109,64 +2118,136 @@
     opsState.rows = d.rows; opsState.total = d.total; opsState.delay = d.delay; opsState.cancel = d.cancel;
     opsState.ts = OPS_PREVIEW_TIME;
   }
-  // /info 응답 item → 화면 공통 형식
+  // 응답 item → 화면 공통 형식
+  //  · /info 필드: airFln · std · etd · gate · rmkKor/rmkEng · airlineKorean · boardingKor/arrivedKor · city(상대 공항 코드) · airport(기준 공항 코드)
+  //  · /depart · /arrival 필드(flightid · scheduledatetime · estimateddatetime · airline · depAirportCode · arrAirportCode)도 받아 준다
+  function opsHHMM(v) {
+    var d = String(v == null ? '' : v).replace(/[^0-9]/g, '');
+    if (d.length >= 12) return d.slice(8, 12); // YYYYMMDDHHMM
+    return d.slice(0, 4);
+  }
   function opsNormInfo(it) {
     var io = String(it.io || '').toUpperCase();
-    var my = String(it.airport || '').toUpperCase();
-    var other = String(it.city || '').toUpperCase();
+    var rmkKor = it.rmkKor == null ? '' : String(it.rmkKor).trim();
+    var rmkEng = it.rmkEng == null ? '' : String(it.rmkEng).trim();
+    var sched = opsHHMM(it.std != null ? it.std : it.scheduledatetime);
+    var est = opsHHMM(it.etd != null ? it.etd : it.estimateddatetime);
+    var from, to;
+    if (it.airport || it.city) {
+      var my = String(it.airport || '').toUpperCase();
+      var other = String(it.city || '').toUpperCase();
+      from = io === 'O' ? { code: my, name: String(it.boardingKor || my) } : { code: other, name: String(it.boardingKor || other) };
+      to = io === 'O' ? { code: other, name: String(it.arrivedKor || other) } : { code: my, name: String(it.arrivedKor || my) };
+    } else {
+      var dcode = String(it.depAirportCode || '').toUpperCase(), acode = String(it.arrAirportCode || '').toUpperCase();
+      from = { code: dcode, name: String(it.depAirport || dcode) };
+      to = { code: acode, name: String(it.arrAirport || acode) };
+    }
     return {
-      flight: String(it.airFln || '').trim(),
-      airline: String(it.airlineKorean || '').trim(),
-      from: io === 'O' ? { code: my, name: String(it.boardingKor || my) } : { code: other, name: String(it.boardingKor || other) },
-      to: io === 'O' ? { code: other, name: String(it.arrivedKor || other) } : { code: my, name: String(it.arrivedKor || my) },
-      sched: String(it.std || '').replace(/[^0-9]/g, ''),
-      est: String(it.etd || '').replace(/[^0-9]/g, ''),
+      flight: String(it.airFln || it.flightid || '').trim(),
+      airline: String(it.airlineKorean || it.airline || '').trim(),
+      from: from, to: to,
+      sched: sched, est: est,
       gate: String(it.gate == null ? '' : it.gate).trim(),
-      status: opsStatusFrom(it.rmkKor, it.rmkEng, it.std, it.etd)
+      rmk: rmkKor,
+      status: opsStatusFrom(rmkKor, rmkEng, sched, est)
     };
   }
-  // 실제 API 호출 — 브라우저 직접 호출(CORS 허용: https://myounguk.github.io) · 페이지 이어받기 최대 10장
-  function opsFetchLive(code, dir, done) {
+  // 실제 API 호출 — 브라우저 직접 호출(CORS 허용: https://myounguk.github.io)
+  //  실측 2026-12-25: /info · /depart · /arrival 모두 numOfRows 100까지 정상(resultCode 00), 101 이상(200·300·500)은
+  //  returnReasonCode 04(HTTP_ERROR)로 거절된다. numOfRows를 빼면 10편만 온다.
+  //  · /depart · /arrival은 같은 조건에서 totalCount가 같고 게이트가 없으며 더 느려서(1.5~1.9초) 쓰지 않는다.
+  //  · 한 페이지 100편으로 1페이지에서 totalCount를 확인한 뒤 남은 페이지를 병렬로 이어 받는다.
+  //    하루치(0000~2359) 국내+국제선: 제주 출발 296편 = 4회 호출(약 1.5~2초), 작은 공항은 1~2회.
+  var OPS_PAGE_ROWS = 100;
+  var OPS_MAX_PAGES = 10;      // 안전 상한: 100편 × 10장 = 1,000편
+  var OPS_LINES = ['D', 'I'];  // 국내선 + 국제선
+
+  function opsBuildUrl(code, dir, line, pageNo) {
     var key = opsLoadKey();
     // data.go.kr '일반 인증키'는 이미 URL 인코딩된 형태라 %가 들어 있으면 그대로 쓴다
     var sk = key.indexOf('%') >= 0 ? key : encodeURIComponent(key);
-    var base = OPS_API_BASE + '/info?serviceKey=' + sk + '&schLineType=D&schIOType=' + (dir === 'dep' ? 'O' : 'I')
-      + '&schAirCode=' + encodeURIComponent(code) + '&schStTime=0000&schEdTime=2359&type=json';
-    var all = [], total = 0, pages = 0;
-    function next() {
-      pages++;
-      fetch(base + '&pageNo=' + pages + '&numOfRows=200', { method: 'GET' }).then(function (res) {
-        return res.text().then(function (txt) {
-          var json = null;
-          try { json = JSON.parse(txt); } catch (e) { json = null; }
-          return { status: res.status, json: json };
-        });
-      }).then(function (r) {
-        if (!r.json) { done({ ok: false, code: 'PARSE', msg: '응답을 읽지 못했어요 (HTTP ' + r.status + ')' }); return; }
-        var svc = r.json.OpenAPI_ServiceResponse;
-        if (svc) {
-          var h = svc.cmmMsgHeader || {};
-          done({ ok: false, sysCode: String(h.returnReasonCode || ''), msg: String(h.returnAuthMsg || h.errMsg || ''), httpStatus: r.status });
-          return;
-        }
-        var resp = r.json.response || {};
-        var hdr = resp.header || {};
-        if (String(hdr.resultCode) !== '00') {
-          done({ ok: false, sysCode: String(hdr.resultCode == null ? '' : hdr.resultCode), msg: String(hdr.resultMsg || ''), httpStatus: r.status });
-          return;
-        }
-        var body = resp.body || {};
-        var raw = body.items && body.items.item ? body.items.item : [];
-        if (!Array.isArray(raw)) raw = raw && raw.airFln ? [raw] : [];
-        total = Number(body.totalCount) || raw.length;
-        raw.forEach(function (it) { all.push(opsNormInfo(it)); });
-        if (all.length < total && raw.length > 0 && pages < 10) { next(); return; }
-        done({ ok: true, rows: all, total: Math.max(total, all.length), ts: new Date() });
-      }).catch(function (err) {
-        done({ ok: false, code: 'NETWORK', msg: String((err && err.message) || err || '') });
+    return OPS_API_BASE + '/info?serviceKey=' + sk + '&schLineType=' + line
+      + '&schIOType=' + (dir === 'dep' ? 'O' : 'I')
+      + '&schAirCode=' + encodeURIComponent(code) + '&schStTime=0000&schEdTime=2359'
+      + '&numOfRows=' + OPS_PAGE_ROWS + '&pageNo=' + pageNo + '&type=json';
+  }
+  function opsGetJson(url) {
+    return fetch(url, { method: 'GET' }).then(function (res) {
+      return res.text().then(function (txt) {
+        var json = null;
+        try { json = JSON.parse(txt); } catch (e) { json = null; }
+        return { status: res.status, json: json };
       });
+    });
+  }
+  // 네트워크 오류는 1회만 다시 시도한다
+  function opsGetPage(url) {
+    return opsGetJson(url).catch(function () { return opsGetJson(url); });
+  }
+  function opsReadPage(r) {
+    if (!r.json) return { ok: false, code: 'PARSE', msg: '응답을 읽지 못했어요 (HTTP ' + r.status + ')' };
+    var svc = r.json.OpenAPI_ServiceResponse;
+    if (svc) {
+      var h = svc.cmmMsgHeader || {};
+      return { ok: false, sysCode: String(h.returnReasonCode || ''), msg: String(h.returnAuthMsg || h.errMsg || ''), httpStatus: r.status };
     }
-    next();
+    var resp = r.json.response || {};
+    var hdr = resp.header || {};
+    if (String(hdr.resultCode) !== '00') {
+      return { ok: false, sysCode: String(hdr.resultCode == null ? '' : hdr.resultCode), msg: String(hdr.resultMsg || ''), httpStatus: r.status };
+    }
+    var body = resp.body || {};
+    var raw = body.items && body.items.item ? body.items.item : [];
+    if (!Array.isArray(raw)) raw = raw && (raw.airFln || raw.flightid) ? [raw] : [];
+    return { ok: true, raw: raw, total: Number(body.totalCount) || raw.length };
+  }
+  // 한 노선(국내 또는 국제)의 하루치를 페이지 단위로 모은다
+  function opsFetchLine(code, dir, line) {
+    return opsGetPage(opsBuildUrl(code, dir, line, 1)).then(function (r1) {
+      var p1 = opsReadPage(r1);
+      if (!p1.ok) return { ok: false, error: p1 };
+      var rows = p1.raw.slice();
+      var total = p1.total;
+      var pages = Math.min(OPS_MAX_PAGES, Math.ceil(total / OPS_PAGE_ROWS));
+      if (pages <= 1) return { ok: true, rows: rows, total: Math.max(total, rows.length) };
+      var jobs = [];
+      for (var p = 2; p <= pages; p++) {
+        jobs.push(opsGetPage(opsBuildUrl(code, dir, line, p)).then(opsReadPage, function (err) {
+          return { ok: false, code: 'NETWORK', msg: String((err && err.message) || err || '') };
+        }));
+      }
+      return Promise.all(jobs).then(function (arr) {
+        for (var i = 0; i < arr.length; i++) {
+          if (!arr[i].ok) continue; // 한 장이 실패해도 받은 것만으로 계속
+          for (var j = 0; j < arr[i].raw.length; j++) rows.push(arr[i].raw[j]);
+        }
+        return { ok: true, rows: rows, total: Math.max(total, rows.length) };
+      });
+    });
+  }
+  function opsFetchLive(code, dir, done) {
+    Promise.all(OPS_LINES.map(function (line) { return opsFetchLine(code, dir, line); })).then(function (parts) {
+      var okParts = parts.filter(function (x) { return x.ok; });
+      if (!okParts.length) {
+        var e = (parts[0] && parts[0].error) || {};
+        done({ ok: false, sysCode: e.sysCode || e.code || '', msg: e.msg || '', httpStatus: e.httpStatus });
+        return;
+      }
+      var seen = {}, rows = [], total = 0;
+      okParts.forEach(function (part) {
+        total += part.total;
+        part.rows.forEach(function (it) {
+          var nr = opsNormInfo(it);
+          var k = nr.flight + '|' + nr.airline + '|' + nr.sched + '|' + nr.from.code + '|' + nr.to.code;
+          if (seen[k]) return; // 페이지를 넘겨 받는 사이 데이터가 바뀌어 같은 편이 두 번 와도 한 번만
+          seen[k] = 1; rows.push(nr);
+        });
+      });
+      done({ ok: true, rows: rows, total: Math.max(total, rows.length), ts: new Date() });
+    }).catch(function (err) {
+      done({ ok: false, code: 'NETWORK', msg: String((err && err.message) || err || '') });
+    });
   }
   function opsRefresh(manual) {
     var code = opsState.airport, dir = opsState.dir;
@@ -2251,7 +2332,8 @@
     var gateWord = opsState.dir === 'dep' ? '탑승구' : '게이트';
     var html = '';
     rows.forEach(function (r) {
-      var st = OPS_STATUS_LABEL[r.status] ? r.status : 'ontime';
+      var st = OPS_STATUS_LABEL[r.status] ? r.status : 'sched';
+      var stLabel = st === 'sched' ? (r.rmk || OPS_STATUS_LABEL.sched) : OPS_STATUS_LABEL[st];
       var isMine = my && String(r.flight).toUpperCase() === my;
       var sched = opsFmtTime(r.sched), est = opsFmtTime(r.est);
       var diff = opsDiffMin(r.sched, r.est);
@@ -2270,7 +2352,7 @@
         + '<span class="ops-flight">' + opsEscape(r.flight) + '</span>'
         + (isMine ? '<span class="ops-mine-tag">내 항공편</span>' : '')
         + '<span class="ops-airline">' + opsEscape(r.airline) + '</span>'
-        + '<span class="ops-status st-' + st + '">' + OPS_STATUS_LABEL[st] + '</span>'
+        + '<span class="ops-status st-' + st + '">' + opsEscape(stLabel) + '</span>'
         + '</div>'
         + '<div class="ops-card-mid"><span class="ops-route">' + opsEscape(r.from.code) + '<i>→</i>' + opsEscape(r.to.code) + '</span>'
         + '<span class="ops-route-names">' + opsEscape(r.from.name) + ' → ' + opsEscape(r.to.name) + '</span></div>'
@@ -2312,7 +2394,7 @@
 
     var note = $('opsNote');
     if (opsState.loading) note.textContent = '한국공항공사 실시간 운항정보를 불러오는 중이에요…';
-    else if (opsState.view === 'live') note.textContent = '한국공항공사 실시간 항공기 운항정보 · ' + opsState.rows.length + '편 표시 (기준 ' + opsFmtClock(opsState.ts) + ') · 공항·방향을 바꾸면 새로 불러와요';
+    else if (opsState.view === 'live') note.textContent = '한국공항공사 실시간 항공기 운항정보 · 국내·국제 ' + opsState.rows.length + '편 (기준 ' + opsFmtClock(opsState.ts) + ') · 공항·방향을 바꾸면 새로 불러와요';
     else if (opsState.sysCode === '30') note.textContent = '방금 발급받은 인증키는 공공데이터포털에 반영되기까지 시간이 걸려요(코드 30). 지금은 ' + (opsState.airport === 'CJU' ? '오늘 14:28 제주공항 수치로 만든 ' : '') + '미리보기 예시를 보여드려요.';
     else if (opsState.sysCode || opsState.errMsg) note.textContent = '실시간 정보를 불러오지 못했어요' + (opsState.errMsg ? ' (' + opsState.errMsg + ')' : '') + '. 지금은 미리보기 예시예요.';
     else if (opsState.airport === 'CJU') note.textContent = '미리보기 예시예요 — 오늘 14:28 제주공항 실제 수치(' + (opsState.dir === 'dep' ? '출발 283편·지연 81·결항 1' : '도착 261편·지연 20·결항 2') + ')를 바탕으로 만든 화면용 데이터이고, API 키를 연결하면 실제 운항정보가 표시돼요.';
@@ -2604,6 +2686,12 @@
     setTheme: function (v) { setTheme(v); },
     theme: function () { return theme; },
     favorites: function () { return favorites.map(favLabel); },
+    ops: function () {
+      return { view: opsState.view, airport: opsState.airport, dir: opsState.dir, loading: opsState.loading,
+        total: opsState.total, delay: opsState.delay, cancel: opsState.cancel, shown: opsState.rows.length,
+        sysCode: opsState.sysCode, errMsg: opsState.errMsg,
+        ts: opsState.ts instanceof Date ? opsState.ts.toISOString() : opsState.ts };
+    },
     pickerState: function () {
       return { open: $('picker').classList.contains('show'), flow: pickerFlow, for: pickerFor, newFrom: newRouteFrom,
         title: $('pickerTitle').textContent, sub: ($('pickerSub') || {}).textContent || '',

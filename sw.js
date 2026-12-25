@@ -10,12 +10,15 @@
         app.js?v=18 캐시 버스팅, vendor/zxing.min.js 사전 캐시, flight-tracker- 접두사 캐시만 정리.
    v19: 실시간 결항·지연 운항 현황(화면 틀) — 메인 카드 아래 컴팩트 '운항 현황' 배너 + 바텀시트(공항 칩·요약 4칸·출발/도착·지연결항만·편명 검색·항공편 카드),
         한국공항공사 실시간 항공기 운항정보(/info) 호출 · 인증키는 localStorage에만 저장 · 키 없음/코드 30이면 '미리보기 예시' ·
-        app.js?v=19 캐시 버스팅, flight-tracker- 접두사 캐시만 정리. */
-const CACHE = 'flight-tracker-v19';
+        app.js?v=19 캐시 버스팅, flight-tracker- 접두사 캐시만 정리.
+   v20: KAC /info 실응답 호환 수정 — numOfRows 100(101 이상은 코드 04 HTTP_ERROR)으로 페이지당 100편,
+        1페이지 totalCount 뒤 남은 페이지 병렬 수신 · 국내(D)+국제(I) 합산 · 실제 rmkKor 상태(수속중·마감예정·탑승중 등) 표시 ·
+        app.js?v=20 캐시 버스팅, flight-tracker- 접두사 캐시만 정리. */
+const CACHE = 'flight-tracker-v20';
 const ASSETS = [
   './',
   './index.html',
-  './app.js?v=19',
+  './app.js?v=20',
   './mapdata.js?v=13',
   './vendor/zxing.min.js',
   './manifest.json',
