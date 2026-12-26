@@ -13,12 +13,15 @@
         app.js?v=19 캐시 버스팅, flight-tracker- 접두사 캐시만 정리.
    v20: KAC /info 실응답 호환 수정 — numOfRows 100(101 이상은 코드 04 HTTP_ERROR)으로 페이지당 100편,
         1페이지 totalCount 뒤 남은 페이지 병렬 수신 · 국내(D)+국제(I) 합산 · 실제 rmkKor 상태(수속중·마감예정·탑승중 등) 표시 ·
-        app.js?v=20 캐시 버스팅, flight-tracker- 접두사 캐시만 정리. */
-const CACHE = 'flight-tracker-v20';
+        app.js?v=20 캐시 버스팅, flight-tracker- 접두사 캐시만 정리.
+   v21: 전체 | 국내선 | 국제선 구분 탭 추가 — 추가 API 호출 없이 캐시된 /info 응답의 line(국내/국제)으로 즉시 필터,
+        상단 요약(전체·지연·결항)·목록 헤더·하단 안내 연동 · 전체 보기 카드에 국내/국제 배지 · '국내 N편 · 국제 M편' 표시 ·
+        app.js?v=21 캐시 버스팅, flight-tracker- 접두사 캐시만 정리. */
+const CACHE = 'flight-tracker-v21';
 const ASSETS = [
   './',
   './index.html',
-  './app.js?v=20',
+  './app.js?v=21',
   './mapdata.js?v=13',
   './vendor/zxing.min.js',
   './manifest.json',

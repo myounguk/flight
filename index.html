@@ -420,6 +420,10 @@
   .ops-filter-row { display: flex; gap: 8px; margin-top: 10px; }
   .ops-dir { flex: 1 1 0; padding: 3px; border-radius: 14px; }
   .ops-dir .seg-btn { height: 38px; font-size: 13.5px; }
+  /* v21: 전체 | 국내선 | 국제선 구분 탭 — 출발·도착 줄 바로 아래 한 줄, 390px에서 3등분 */
+  .ops-line { grid-template-columns: 1fr 1fr 1fr; margin-top: 8px; padding: 3px; border-radius: 14px; }
+  .ops-line .seg-btn { height: 38px; font-size: 13.5px; line-height: 1; white-space: nowrap; }
+  .ops-line-split { margin: 6px 2px 0; text-align: center; font-size: 11px; font-weight: 600; letter-spacing: .02em; color: var(--muted); font-variant-numeric: tabular-nums; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .ops-toggle { appearance: none; flex: 1 1 0; height: 46px; padding: 0 10px; border-radius: 14px; border: 1px solid rgba(160,205,245,.2);
     background: rgba(6,18,30,.7); color: var(--muted); font-family: var(--font); font-size: 12.5px; font-weight: 700;
     display: inline-flex; align-items: center; justify-content: center; gap: 7px; cursor: pointer; white-space: nowrap; }
@@ -438,6 +442,9 @@
   .ops-card.is-mine { border-color: rgba(110,190,255,.5); background: rgba(20,52,86,.55); border-left-color: var(--accent); }
   .ops-card-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
   .ops-flight { flex: none; font-size: 17px; font-weight: 800; letter-spacing: .01em; line-height: 1.2; }
+  .ops-line-tag { flex: none; display: inline-flex; align-items: center; justify-content: center; line-height: 1; font-size: 9.5px; font-weight: 800; padding: 3px 5px; border-radius: 6px; letter-spacing: .02em; white-space: nowrap; border: 1px solid transparent; }
+  .ops-line-tag.is-dom { color: #a9cbe6; background: rgba(140,200,255,.10); border-color: rgba(140,200,255,.3); }
+  .ops-line-tag.is-intl { color: #c9b2ff; background: rgba(160,120,255,.14); border-color: rgba(190,160,255,.38); }
   .ops-mine-tag { flex: none; font-size: 9.5px; font-weight: 800; color: #fff; background: rgba(46,143,230,.75); border-radius: 999px; padding: 3px 6px; letter-spacing: .02em; white-space: nowrap; }
   .ops-airline { flex: 1 1 auto; min-width: 0; font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .ops-status { flex: none; font-size: 11.5px; font-weight: 800; padding: 4px 9px; border-radius: 999px; letter-spacing: .02em; white-space: nowrap; border: 1px solid transparent; }
@@ -506,6 +513,8 @@
   body.theme-light .ops-card { background: #f8fafc; border-color: rgba(148,163,184,.35); }
   body.theme-light .ops-card.is-mine { background: #eaf3ff; border-color: rgba(37,99,235,.5); border-left-color: #2563eb; }
   body.theme-light .ops-mine-tag { color: #fff; background: #2563eb; }
+  body.theme-light .ops-line-tag.is-dom { color: #475569; background: rgba(100,116,139,.1); border-color: rgba(100,116,139,.3); }
+  body.theme-light .ops-line-tag.is-intl { color: #6d28d9; background: rgba(109,40,217,.08); border-color: rgba(109,40,217,.32); }
   body.theme-light .ops-status.st-ontime { color: #059669; background: rgba(5,150,105,.1); border-color: rgba(5,150,105,.32); }
   body.theme-light .ops-status.st-delay { color: #b45309; background: rgba(180,83,9,.09); border-color: rgba(180,83,9,.32); }
   body.theme-light .ops-status.st-cancel { color: #dc2626; background: rgba(220,38,38,.08); border-color: rgba(220,38,38,.32); }
@@ -677,7 +686,7 @@
   </div>
   <div class="ops-chips" id="opsChips" aria-label="공항 선택"></div>
   <div class="ops-summary">
-    <div class="ops-sum"><div class="ops-sum-label">전체</div><div class="ops-sum-value" id="opsSumTotal">–</div></div>
+    <div class="ops-sum"><div class="ops-sum-label" id="opsSumTotalLabel">전체</div><div class="ops-sum-value" id="opsSumTotal">–</div></div>
     <div class="ops-sum is-delay"><div class="ops-sum-label">지연</div><div class="ops-sum-value" id="opsSumDelay">–</div></div>
     <div class="ops-sum is-cancel"><div class="ops-sum-label">결항</div><div class="ops-sum-value" id="opsSumCancel">–</div></div>
     <div class="ops-sum is-time"><div class="ops-sum-label">기준시각</div><div class="ops-sum-value" id="opsSumTime">--:--</div></div>
@@ -689,6 +698,12 @@
     </div>
     <button class="ops-toggle" id="opsOnlyIssues" type="button" aria-pressed="false"><span class="switch"></span>지연·결항만</button>
   </div>
+  <div class="seg ops-line" role="group" aria-label="국내·국제선 구분">
+    <button class="seg-btn" id="opsLineAll" type="button" aria-pressed="true">전체</button>
+    <button class="seg-btn" id="opsLineDom" type="button" aria-pressed="false">국내선</button>
+    <button class="seg-btn" id="opsLineIntl" type="button" aria-pressed="false">국제선</button>
+  </div>
+  <div class="ops-line-split" id="opsLineSplit"></div>
   <div class="ops-search"><input class="input" id="opsSearch" type="search" placeholder="편명 검색 (예: 7C106)" autocomplete="off" spellcheck="false"></div>
   <div class="ops-list-head"><span class="ops-list-title" id="opsListTitle"></span><span class="ops-list-count" id="opsListCount"></span></div>
   <div class="ops-list" id="opsList"></div>
@@ -725,6 +740,6 @@
 </section>
 
 <script src="./mapdata.js?v=13"></script>
-<script src="./app.js?v=20"></script>
+<script src="./app.js?v=21"></script>
 </body>
 </html>

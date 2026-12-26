@@ -1940,7 +1940,10 @@
   canvas.addEventListener('dblclick', function (e) { zoomAt(e.clientX, e.clientY, 1.8); });
 
   /* ------------------------------------------------------------------ *
-   *  실시간 결항·지연 운항 현황 (v19 → v20)
+   *  실시간 결항·지연 운항 현황 (v19 → v21)
+   *  · v21: 전체 | 국내선 | 국제선 구분 탭 — 추가 API 호출 없이 이미 받아 둔 행의 line(국내/국제)으로 즉시 필터.
+   *    상단 요약(전체·지연·결항)·목록 헤더·하단 안내가 선택한 구분에 맞춰 바뀌고,
+   *    전체 보기에서는 카드마다 작은 국내/국제 배지를 붙이고 탭 아래에 '국내 N편 · 국제 M편'을 표시한다.
    *  · API: 한국공항공사 실시간 항공기 운항정보 (data.go.kr 15158625)
    *    GET https://apis.data.go.kr/B551178/flight-status/info
    *      ?serviceKey=...&schLineType=D|I&schIOType=O(출발)|I(도착)
@@ -1971,6 +1974,7 @@
   var OPS_PREVIEW_CJU = {
     dep: {
       total: 283, delay: 81, cancel: 1,
+      lines: { D: { total: 271, delay: 79, cancel: 1 }, I: { total: 12, delay: 2, cancel: 0 } },
       rows: [
         ['7C106', '제주항공', 'GMP', '김포', '1405', '1500', '12', 'delay'],
         ['ZE218', '이스타항공', 'GMP', '김포', '1410', '1410', '9', 'departed'],
@@ -1985,11 +1989,15 @@
         ['ZE984', '이스타항공', 'CJJ', '청주', '1510', '', '', 'cancel'],
         ['7C136', '제주항공', 'GMP', '김포', '1520', '1545', '16', 'delay'],
         ['TW996', '티웨이항공', 'PUS', '부산', '1530', '1530', '17', 'ontime'],
-        ['LJ438', '진에어', 'TAE', '대구', '1540', '1540', '18', 'ontime']
+        ['LJ438', '진에어', 'TAE', '대구', '1540', '1540', '18', 'ontime'],
+        ['7C1301', '제주항공', 'KIX', '오사카', '1510', '1510', '22', 'ontime', 'I'],
+        ['LJ201', '진에어', 'NRT', '도쿄(나리타)', '1600', '1640', '23', 'delay', 'I'],
+        ['TW301', '티웨이항공', 'TPE', '타이베이', '1625', '1625', '24', 'ontime', 'I']
       ]
     },
     arr: {
       total: 261, delay: 20, cancel: 2,
+      lines: { D: { total: 249, delay: 18, cancel: 2 }, I: { total: 12, delay: 2, cancel: 0 } },
       rows: [
         ['BX8101', '에어부산', 'PUS', '부산', '1350', '1355', '3', 'arrived'],
         ['7C502', '제주항공', 'KWJ', '광주', '1410', '1410', '4', 'arrived'],
@@ -2002,7 +2010,10 @@
         ['7C104', '제주항공', 'GMP', '김포', '1520', '', '', 'cancel'],
         ['RS921', '에어서울', 'GMP', '김포', '1530', '', '1', 'divert'],
         ['TW722', '티웨이항공', 'TAE', '대구', '1540', '1540', '1', 'ontime'],
-        ['ZE224', '이스타항공', 'CJJ', '청주', '1550', '1550', '4', 'ontime']
+        ['ZE224', '이스타항공', 'CJJ', '청주', '1550', '1550', '4', 'ontime'],
+        ['7C1302', '제주항공', 'KIX', '오사카', '1440', '1440', '5', 'arrived', 'I'],
+        ['LJ202', '진에어', 'NRT', '도쿄(나리타)', '1505', '1535', '4', 'delay', 'I'],
+        ['TW302', '티웨이항공', 'TPE', '타이베이', '1530', '1530', '6', 'ontime', 'I']
       ]
     }
   };
@@ -2010,11 +2021,17 @@
     ['KE1201', '대한항공'], ['7C121', '제주항공'], ['TW711', '티웨이항공'], ['LJ321', '진에어'],
     ['ZE211', '이스타항공'], ['BX8102', '에어부산'], ['OZ8901', '아시아나항공'], ['RS903', '에어서울']
   ];
+  // 국제선이 있는 공항의 미리보기용 국제선 예시 [편명, 항공사, 상대공항코드, 상대공항명]
+  var OPS_PREVIEW_INTL_POOL = [
+    ['7C1201', '제주항공', 'NRT', '도쿄(나리타)'],
+    ['LJ203', '진에어', 'KIX', '오사카']
+  ];
+  var OPS_PREVIEW_INTL_AIRPORTS = ['CJU', 'GMP', 'PUS', 'TAE', 'CJJ', 'KWJ', 'MWX'];
 
   var opsState = {
-    airport: 'CJU', dir: 'dep', onlyIssues: false, query: '',
+    airport: 'CJU', dir: 'dep', line: 'all', onlyIssues: false, query: '',
     view: 'preview', loading: false, sysCode: '', errMsg: '',
-    rows: [], total: 0, delay: 0, cancel: 0, ts: OPS_PREVIEW_TIME
+    rows: [], total: 0, delay: 0, cancel: 0, previewLines: null, ts: OPS_PREVIEW_TIME
   };
   var opsReqId = 0;
 
@@ -2090,12 +2107,36 @@
         flight: OPS_PREVIEW_POOL[i][0], airline: OPS_PREVIEW_POOL[i][1],
         from: dir === 'dep' ? { code: ap.code, name: ap.short } : { code: hub.code, name: hub.short },
         to: dir === 'dep' ? { code: hub.code, name: hub.short } : { code: ap.code, name: ap.short },
-        sched: sched[i], est: est[i], gate: gate[i], status: stMin[i]
+        sched: sched[i], est: est[i], gate: gate[i], status: stMin[i], line: 'D'
       });
       if (stMin[i] === 'delay') delay++;
       if (stMin[i] === 'cancel') cancel++;
     }
-    return { rows: rows, total: rows.length, delay: delay, cancel: cancel };
+    // 국제선이 있는 공항이면 국제선 예시 2편을 섞어 국내선·국제선 구분 탭을 미리 볼 수 있게 한다
+    if (OPS_PREVIEW_INTL_AIRPORTS.indexOf(code) >= 0) {
+      var intlSt = dir === 'dep' ? ['ontime', 'delay'] : ['arrived', 'delay'];
+      var intlSched = ['1110', '1340'];
+      var intlEst = dir === 'dep' ? ['1110', '1415'] : ['1110', '1355'];
+      for (var k = 0; k < OPS_PREVIEW_INTL_POOL.length; k++) {
+        var ip = OPS_PREVIEW_INTL_POOL[k];
+        rows.push({
+          flight: ip[0], airline: ip[1],
+          from: dir === 'dep' ? { code: ap.code, name: ap.short } : { code: ip[2], name: ip[3] },
+          to: dir === 'dep' ? { code: ip[2], name: ip[3] } : { code: ap.code, name: ap.short },
+          sched: intlSched[k], est: intlEst[k], gate: k === 0 ? '21' : '22', status: intlSt[k], line: 'I'
+        });
+        if (intlSt[k] === 'delay') delay++;
+        if (intlSt[k] === 'cancel') cancel++;
+      }
+    }
+    var domRows = rows.filter(function (r) { return r.line !== 'I'; });
+    var intlRows = rows.filter(function (r) { return r.line === 'I'; });
+    function cnt(arr) {
+      var d = 0, c = 0;
+      arr.forEach(function (r) { if (r.status === 'delay') d++; else if (r.status === 'cancel') c++; });
+      return { total: arr.length, delay: d, cancel: c };
+    }
+    return { rows: rows, total: rows.length, delay: delay, cancel: cancel, lines: { D: cnt(domRows), I: cnt(intlRows) } };
   }
   function opsPreviewData(code, dir) {
     if (code === 'CJU') {
@@ -2105,10 +2146,10 @@
           flight: r[0], airline: r[1],
           from: dir === 'dep' ? { code: 'CJU', name: '제주' } : { code: r[2], name: r[3] },
           to: dir === 'dep' ? { code: r[2], name: r[3] } : { code: 'CJU', name: '제주' },
-          sched: r[4], est: r[5], gate: r[6], status: r[7]
+          sched: r[4], est: r[5], gate: r[6], status: r[7], line: r[8] || 'D'
         };
       });
-      return { rows: rows, total: f.total, delay: f.delay, cancel: f.cancel };
+      return { rows: rows, total: f.total, delay: f.delay, cancel: f.cancel, lines: f.lines };
     }
     return opsPreviewOther(code, dir);
   }
@@ -2116,6 +2157,7 @@
     var d = opsPreviewData(code, dir);
     opsState.view = 'preview';
     opsState.rows = d.rows; opsState.total = d.total; opsState.delay = d.delay; opsState.cancel = d.cancel;
+    opsState.previewLines = d.lines || null;
     opsState.ts = OPS_PREVIEW_TIME;
   }
   // 응답 item → 화면 공통 형식
@@ -2143,6 +2185,16 @@
       from = { code: dcode, name: String(it.depAirport || dcode) };
       to = { code: acode, name: String(it.arrAirport || acode) };
     }
+    // 국내/국제 구분 — 실제 /info 응답의 line 필드는 '국내' 또는 '국제'(실측 2026-12-26).
+    // 요청 파라미터 값(D/I)으로 오는 경우도 함께 받아 주고, 없으면 두 공항 코드로 추정한다.
+    var lineRaw = String(it.line == null ? '' : it.line).trim().toUpperCase();
+    var line;
+    if (lineRaw === 'I' || lineRaw === '국제' || lineRaw === 'INTL' || lineRaw === 'INTERNATIONAL') line = 'I';
+    else if (lineRaw === 'D' || lineRaw === '국내' || lineRaw === 'DOMESTIC') line = 'D';
+    else {
+      var fa = AP_BY_CODE[from.code], ta = AP_BY_CODE[to.code];
+      line = (fa && ta && fa.grp !== 'int' && ta.grp !== 'int') ? 'D' : 'I';
+    }
     return {
       flight: String(it.airFln || it.flightid || '').trim(),
       airline: String(it.airlineKorean || it.airline || '').trim(),
@@ -2150,7 +2202,8 @@
       sched: sched, est: est,
       gate: String(it.gate == null ? '' : it.gate).trim(),
       rmk: rmkKor,
-      status: opsStatusFrom(rmkKor, rmkEng, sched, est)
+      status: opsStatusFrom(rmkKor, rmkEng, sched, est),
+      line: line
     };
   }
   // 실제 API 호출 — 브라우저 직접 호출(CORS 허용: https://myounguk.github.io)
@@ -2274,7 +2327,7 @@
         var d = 0, c = 0;
         res.rows.forEach(function (r) { if (r.status === 'delay') d++; else if (r.status === 'cancel') c++; });
         opsState.view = 'live'; opsState.rows = res.rows; opsState.total = res.total;
-        opsState.delay = d; opsState.cancel = c; opsState.ts = res.ts;
+        opsState.delay = d; opsState.cancel = c; opsState.previewLines = null; opsState.ts = res.ts;
       } else {
         opsState.sysCode = res.sysCode || res.code || '';
         opsState.errMsg = res.msg || '';
@@ -2305,11 +2358,47 @@
     opsState.dir = dir;
     opsRefresh(false);
   }
+  // v21: 전체 | 국내선 | 국제선 — 이미 받아 둔 데이터에서 즉시 걸러낸다(추가 API 호출 없음)
+  function opsSetLine(line) {
+    var next = (line === 'D' || line === 'I') ? line : 'all';
+    if (opsState.line === next) return;
+    opsState.line = next;
+    renderOps();
+  }
+  function opsCount(rows) {
+    var d = 0, c = 0;
+    rows.forEach(function (r) { if (r.status === 'delay') d++; else if (r.status === 'cancel') c++; });
+    return { rows: rows, total: rows.length, delay: d, cancel: c };
+  }
+  function opsViewStats() {
+    var dom = [], intl = [];
+    opsState.rows.forEach(function (r) { (r.line === 'I' ? intl : dom).push(r); });
+    var st = {
+      dom: dom.length, intl: intl.length,
+      D: opsCount(dom), I: opsCount(intl),
+      all: { rows: opsState.rows, total: opsState.total, delay: opsState.delay, cancel: opsState.cancel }
+    };
+    // 미리보기 예시는 화면용 전체 수치에 맞춰 국내·국제 배분도 예시 수치로 보여 준다
+    if (opsState.view === 'preview' && opsState.previewLines) {
+      st.D = { rows: dom, total: opsState.previewLines.D.total, delay: opsState.previewLines.D.delay, cancel: opsState.previewLines.D.cancel };
+      st.I = { rows: intl, total: opsState.previewLines.I.total, delay: opsState.previewLines.I.delay, cancel: opsState.previewLines.I.cancel };
+      st.dom = opsState.previewLines.D.total; st.intl = opsState.previewLines.I.total;
+    }
+    return st;
+  }
+  function opsCurrentLineStats(st) {
+    if (opsState.line === 'D') return st.D;
+    if (opsState.line === 'I') return st.I;
+    return st.all;
+  }
   function renderOpsList() {
     var box = $('opsList');
     var q = String(opsState.query || '').trim().toUpperCase().replace(/\s+/g, '');
     var my = String(settings.flight || '').trim().toUpperCase().replace(/\s+/g, '');
-    var rows = opsState.rows.slice();
+    var st = opsViewStats();
+    var cur = opsCurrentLineStats(st);
+    var lineRows = cur.rows;
+    var rows = lineRows.slice();
     if (opsState.onlyIssues) rows = rows.filter(function (r) { return r.status === 'delay' || r.status === 'cancel' || r.status === 'divert'; });
     if (q) rows = rows.filter(function (r) {
       return (r.flight || '').toUpperCase().indexOf(q) >= 0 || (r.airline || '').toUpperCase().indexOf(q) >= 0
@@ -2324,12 +2413,17 @@
     });
     var count = '';
     if (opsState.loading) count = '불러오는 중…';
-    else if (opsState.total !== opsState.rows.length) count = (opsState.view === 'live' ? '' : '예시 ') + rows.length + '편 표시 · 전체 ' + opsState.total + '편';
+    else if (cur.total !== lineRows.length) count = (opsState.view === 'live' ? '' : '예시 ') + rows.length + '편 표시 · 전체 ' + cur.total + '편';
     else count = (opsState.view === 'live' ? '' : '예시 ') + rows.length + '편';
-    if (opsState.onlyIssues || q) count = rows.length + '편 / 전체 목록 ' + opsState.rows.length + '편';
-    $('opsListCount').textContent = opsState.loading ? count : count;
+    if (opsState.onlyIssues || q) count = rows.length + '편 / 전체 목록 ' + lineRows.length + '편';
+    $('opsListCount').textContent = count;
     if (!rows.length) {
-      box.innerHTML = '<div class="ops-empty">' + (opsState.onlyIssues ? '지연·결항 편이 없어요 ✈️' : q ? '편명·항공사를 찾지 못했어요.' : '표시할 항공편이 없어요.') + '</div>';
+      var emptyMsg = opsState.onlyIssues ? '지연·결항 편이 없어요 ✈️'
+        : q ? '편명·항공사를 찾지 못했어요.'
+        : opsState.line === 'I' ? '국제선 항공편이 없어요 ✈️'
+        : opsState.line === 'D' ? '국내선 항공편이 없어요 ✈️'
+        : '표시할 항공편이 없어요.';
+      box.innerHTML = '<div class="ops-empty">' + emptyMsg + '</div>';
       return;
     }
     var gateWord = opsState.dir === 'dep' ? '탑승구' : '게이트';
@@ -2350,9 +2444,13 @@
       } else {
         times = '예정 <b>' + sched + '</b>';
       }
+      var isIntl = r.line === 'I';
+      // 전체 보기는 국내·국제선이 섞여 보이므로 카드마다 작은 국내/국제 배지를 붙인다
+      var lineTag = opsState.line === 'all' ? '<span class="ops-line-tag is-' + (isIntl ? 'intl' : 'dom') + '">' + (isIntl ? '국제' : '국내') + '</span>' : '';
       html += '<article class="ops-card' + (isMine ? ' is-mine' : '') + '">'
         + '<div class="ops-card-top">'
         + '<span class="ops-flight">' + opsEscape(r.flight) + '</span>'
+        + lineTag
         + (isMine ? '<span class="ops-mine-tag">내 항공편</span>' : '')
         + '<span class="ops-airline">' + opsEscape(r.airline) + '</span>'
         + '<span class="ops-status st-' + st + '">' + opsEscape(stLabel) + '</span>'
@@ -2376,17 +2474,36 @@
     else { mode.textContent = '미리보기 예시'; }
     $('opsRefresh').classList.toggle('is-busy', !!opsState.loading);
 
-    $('opsSumTotal').textContent = opsState.total;
-    $('opsSumDelay').textContent = opsState.delay;
-    $('opsSumCancel').textContent = opsState.cancel;
+    // v21: 요약 숫자·라벨은 선택한 구분(전체/국내선/국제선)의 값으로 바뀐다
+    var st = opsViewStats();
+    var cur = opsCurrentLineStats(st);
+    $('opsSumTotal').textContent = cur.total;
+    $('opsSumDelay').textContent = cur.delay;
+    $('opsSumCancel').textContent = cur.cancel;
     $('opsSumTime').textContent = opsState.loading ? '…' : (opsState.view === 'live' ? opsFmtClock(opsState.ts) : String(opsState.ts));
+    $('opsSumTotalLabel').textContent = opsState.line === 'D' ? '국내선' : opsState.line === 'I' ? '국제선' : '전체';
 
     $('opsDirDep').setAttribute('aria-pressed', opsState.dir === 'dep' ? 'true' : 'false');
     $('opsDirArr').setAttribute('aria-pressed', opsState.dir === 'arr' ? 'true' : 'false');
     $('opsOnlyIssues').setAttribute('aria-pressed', opsState.onlyIssues ? 'true' : 'false');
+    $('opsLineAll').setAttribute('aria-pressed', opsState.line === 'all' ? 'true' : 'false');
+    $('opsLineDom').setAttribute('aria-pressed', opsState.line === 'D' ? 'true' : 'false');
+    $('opsLineIntl').setAttribute('aria-pressed', opsState.line === 'I' ? 'true' : 'false');
 
+    var split = $('opsLineSplit');
+    if (split) {
+      if (opsState.line === 'all') {
+        split.style.display = '';
+        split.textContent = opsState.loading ? '국내·국제 편수를 세는 중…' : '국내 ' + st.dom + '편 · 국제 ' + st.intl + '편';
+      } else {
+        split.style.display = 'none';
+        split.textContent = '';
+      }
+    }
+
+    var lineWord = opsState.line === 'D' ? '국내선' : opsState.line === 'I' ? '국제선' : '';
     var ap = OPS_BY_CODE[opsState.airport] || OPS_KAC[0];
-    $('opsListTitle').textContent = ap.full + ' · ' + (opsState.dir === 'dep' ? '출발' : '도착') + (opsState.onlyIssues ? ' · 지연·결항만' : '');
+    $('opsListTitle').textContent = ap.full + ' · ' + (opsState.dir === 'dep' ? '출발' : '도착') + (lineWord ? ' · ' + lineWord : '') + (opsState.onlyIssues ? ' · 지연·결항만' : '');
     var link = $('opsOfficial');
     link.href = ap.site;
     link.textContent = '공식 한국공항공사 ' + ap.short + '공항 안내 ↗';
@@ -2397,7 +2514,7 @@
 
     var note = $('opsNote');
     if (opsState.loading) note.textContent = '한국공항공사 실시간 운항정보를 불러오는 중이에요…';
-    else if (opsState.view === 'live') note.textContent = '한국공항공사 실시간 항공기 운항정보 · 국내·국제 ' + opsState.rows.length + '편 (기준 ' + opsFmtClock(opsState.ts) + ') · 공항·방향을 바꾸면 새로 불러와요';
+    else if (opsState.view === 'live') note.textContent = '한국공항공사 실시간 항공기 운항정보 · ' + (lineWord ? lineWord + ' ' + cur.total + '편' : '국내·국제 ' + opsState.rows.length + '편') + ' (기준 ' + opsFmtClock(opsState.ts) + ') · 공항·방향을 바꾸면 새로 불러와요';
     else if (opsState.sysCode === '30') note.textContent = '방금 발급받은 인증키는 공공데이터포털에 반영되기까지 시간이 걸려요(코드 30). 지금은 ' + (opsState.airport === 'CJU' ? '오늘 14:28 제주공항 수치로 만든 ' : '') + '미리보기 예시를 보여드려요.';
     else if (opsState.sysCode || opsState.errMsg) note.textContent = '실시간 정보를 불러오지 못했어요' + (opsState.errMsg ? ' (' + opsState.errMsg + ')' : '') + '. 지금은 미리보기 예시예요.';
     else if (opsState.airport === 'CJU') note.textContent = '미리보기 예시예요 — 오늘 14:28 제주공항 실제 수치(' + (opsState.dir === 'dep' ? '출발 283편·지연 81·결항 1' : '도착 261편·지연 20·결항 2') + ')를 바탕으로 만든 화면용 데이터이고, API 키를 연결하면 실제 운항정보가 표시돼요.';
@@ -2424,6 +2541,7 @@
     var changed = auto !== opsState.airport;
     opsState.airport = auto;
     opsState.dir = 'dep';
+    opsState.line = 'all';
     opsState.onlyIssues = false;
     opsState.query = '';
     $('opsSearch').value = '';
@@ -2492,10 +2610,13 @@
   $('opsRefresh').addEventListener('click', function () { opsRefresh(true); });
   $('opsDirDep').addEventListener('click', function () { opsSetDir('dep'); });
   $('opsDirArr').addEventListener('click', function () { opsSetDir('arr'); });
+  $('opsLineAll').addEventListener('click', function () { opsSetLine('all'); });
+  $('opsLineDom').addEventListener('click', function () { opsSetLine('D'); });
+  $('opsLineIntl').addEventListener('click', function () { opsSetLine('I'); });
   $('opsOnlyIssues').addEventListener('click', function () {
     opsState.onlyIssues = !opsState.onlyIssues;
     $('opsOnlyIssues').setAttribute('aria-pressed', opsState.onlyIssues ? 'true' : 'false');
-    renderOpsList();
+    renderOps(); // 목록 헤더(제목·편수)도 함께 갱신
   });
   $('opsSearch').addEventListener('input', function () { opsState.query = this.value || ''; renderOpsList(); });
   $('opsKeySave').addEventListener('click', function () {
@@ -2690,8 +2811,10 @@
     theme: function () { return theme; },
     favorites: function () { return favorites.map(favLabel); },
     ops: function () {
-      return { view: opsState.view, airport: opsState.airport, dir: opsState.dir, loading: opsState.loading,
+      var st = opsViewStats(), cur = opsCurrentLineStats(st);
+      return { view: opsState.view, airport: opsState.airport, dir: opsState.dir, line: opsState.line, loading: opsState.loading,
         total: opsState.total, delay: opsState.delay, cancel: opsState.cancel, shown: opsState.rows.length,
+        dom: st.dom, intl: st.intl, lineTotal: cur.total, lineDelay: cur.delay, lineCancel: cur.cancel, lineShown: cur.rows.length,
         sysCode: opsState.sysCode, errMsg: opsState.errMsg,
         ts: opsState.ts instanceof Date ? opsState.ts.toISOString() : opsState.ts };
     },
